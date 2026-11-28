@@ -10,6 +10,7 @@
 import type { MCPHTTPServerConfig } from '@github/copilot-sdk';
 import { approveAll, CopilotClient, defineTool } from '@github/copilot-sdk';
 import type { AnalysisResult, SecurityIssue } from '../types/index.js';
+import { DEFAULT_AI_MODEL } from './copilot-ai-client.js';
 import { SESSION_IDLE_TIMEOUT_SECONDS } from './copilot-client-config.js';
 
 export interface QueryResult {
@@ -36,7 +37,7 @@ export class SecurityQueryService {
 
   constructor(
     private readonly githubToken?: string,
-    private readonly model = 'claude-sonnet-4-5',
+    private readonly model = DEFAULT_AI_MODEL,
     private readonly org?: string
   ) {}
 

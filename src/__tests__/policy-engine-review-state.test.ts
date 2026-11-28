@@ -331,6 +331,42 @@ describe('PolicyEngine review state segregation', () => {
     expect(result.statistics.totalIssues).toBe(1);
   });
 
+  it('returns classifier output as classifiedItems, not as findings', async () => {
+    const mockResolvedPolicy: ResolvedPolicy = {
+      metadata: { catalogVersion: '1.0.0', profileVersion: '1.0.0', profileTitle: 'Test' },
+      controls: [
+        {
+          id: 'C3',
+          statement: 'Classifier',
+          family: 'test',
+          evaluator: { kind: 'classifier', detector: 'test-classifier' },
+          parameters: [],
+          severity: 'low',
+          state: 'active',
+          enabled: true,
+        } as unknown as ResolvedControl,
+      ],
+      scope: { 'lookback-days': 30 },
+      reporting: { formats: ['console'], 'include-recommendations': true },
+    };
+
+    const classified = makeIssue('repo-3', 'security-pr');
+    jest.spyOn(evaluatorRegistry, 'get').mockReturnValue({
+      controlId: 'C3',
+      kind: 'classifier' as const,
+      evaluate: jest.fn().mockResolvedValue({ controlId: 'C3', issues: [classified] }),
+      validateParameters: jest.fn(),
+      // biome-ignore lint/suspicious/noExplicitAny: test mock
+    } as any);
+    // biome-ignore lint/suspicious/noExplicitAny: test private field access
+    (engine as any).policy = mockResolvedPolicy;
+
+    const result = await engine.evaluate([], [], []);
+    expect(result.issues).toHaveLength(0);
+    expect(result.classifiedItems).toEqual([classified]);
+    expect(result.statistics.totalIssues).toBe(0);
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
   });

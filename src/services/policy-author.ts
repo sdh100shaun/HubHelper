@@ -6,8 +6,7 @@
  *   - A catalog.yaml snippet for the new control
  *   - A TypeScript evaluator stub
  *
- * Single-control authoring uses Sonnet 4.6; multi-control or complex
- * authoring should pass model: 'claude-opus-4-6'.
+ * Uses Copilot's `auto` model by default; pass `model` to pin a specific one.
  *
  * @module services/policy-author
  */
@@ -16,9 +15,9 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { generateCatalogSnippet, generateEvaluatorStub } from '../templates/evaluator-stub.js';
 import type { AIModel } from './copilot-ai-client.js';
-import { CopilotAIClient } from './copilot-ai-client.js';
+import { CopilotAIClient, DEFAULT_AI_MODEL } from './copilot-ai-client.js';
 
-const DEFAULT_AUTHOR_MODEL: AIModel = 'claude-sonnet-4-6';
+const DEFAULT_AUTHOR_MODEL: AIModel = DEFAULT_AI_MODEL;
 
 // Whitelists — AI-supplied strings that flow into filenames or code-gen must
 // match these exactly. Anything else is rejected in parseAIControlSpec.
@@ -39,7 +38,7 @@ const DETECTOR_SLUG_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const NIST_MAPPING_PATTERN = /^[A-Z]{2,3}-\d{1,2}(?:\(\d{1,2}\))?$/;
 
 export interface PolicyAuthorOptions {
-  /** Model used for authoring. Defaults to claude-sonnet-4-6. */
+  /** Model used for authoring. Defaults to auto. */
   model?: AIModel;
   /** Directory where generated policy files are written. */
   outputDir?: string;

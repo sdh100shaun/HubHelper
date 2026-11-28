@@ -103,7 +103,7 @@ program
   .option('--no-ai', 'Disable AI-powered insights')
   .option('--ai-explain', 'Generate per-issue AI explanations (requires Copilot)')
   .option('--ai-summary', 'Generate AI executive summary (requires Copilot)')
-  .option('--ai-model <model>', 'Override AI model (e.g. claude-opus-4-7)')
+  .option('--ai-model <model>', 'Override AI model (default: auto, e.g. claude-sonnet-5)')
   .action(async (options) => {
     const consoleReporter = new ConsoleReporter();
 
@@ -202,7 +202,8 @@ program
             total_repos: repositories.length,
             total_prs: pullRequests.length,
             self_merges: engineResult.issues.filter((i) => i.type === 'self-merge').length,
-            security_prs: engineResult.issues.filter((i) => i.type === 'security-pr').length,
+            security_prs: engineResult.classifiedItems.filter((i) => i.type === 'security-pr')
+              .length,
             repos_with_disabled_actions: engineResult.issues.filter(
               (i) => i.type === 'disabled-actions'
             ).length,
@@ -222,7 +223,7 @@ program
 
       // Generate AI insights
       let aiInsights: string | undefined;
-      const copilotService = new CopilotService();
+      const copilotService = new CopilotService(options.aiModel || undefined);
       try {
         if (options.ai !== false) {
           spinner.start('Generating AI-powered insights...');
@@ -1016,7 +1017,7 @@ program
   .requiredOption('--control-id <id>', 'Control ID to assign (e.g. HH-GH-011)', 'HH-GH-011')
   .option('--save', 'Write generated files to disk')
   .option('--output-dir <dir>', 'Directory for generated YAML snippets', 'policies/generated')
-  .option('--ai-model <model>', 'AI model to use (default: claude-sonnet-4-6)')
+  .option('--ai-model <model>', 'AI model to use (default: auto)')
   .action(async (options) => {
     const consoleReporter = new ConsoleReporter();
     const author = new PolicyAuthorService({

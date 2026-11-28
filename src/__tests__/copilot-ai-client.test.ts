@@ -179,13 +179,11 @@ describe('CopilotAIClient', () => {
       );
     });
 
-    it('defaults to claude-sonnet-4-6 when no model specified', async () => {
+    it('defaults to auto when no model specified', async () => {
       mockSendAndWait.mockResolvedValue(makeResponse('ok'));
       const client = new CopilotAIClient();
       await client.complete('test');
-      expect(mockCreateSession).toHaveBeenCalledWith(
-        expect.objectContaining({ model: 'claude-sonnet-4-6' })
-      );
+      expect(mockCreateSession).toHaveBeenCalledWith(expect.objectContaining({ model: 'auto' }));
     });
   });
 

@@ -36,6 +36,11 @@ export interface PolicyEngineResult {
   issues: SecurityIssue[];
   /** Issues from controls in 'review' state — collected but excluded from compliance scoring. */
   reviewIssues: SecurityIssue[];
+  /**
+   * Items tagged by classifier controls (e.g. HH-GH-003 security PRs). These
+   * feed dependent controls and statistics but are not findings themselves.
+   */
+  classifiedItems: SecurityIssue[];
   statistics: {
     controlsEvaluated: number;
     totalIssues: number;
@@ -82,6 +87,7 @@ export class PolicyEngine {
 
     const allIssues: SecurityIssue[] = [];
     const reviewIssues: SecurityIssue[] = [];
+    const classifiedItems: SecurityIssue[] = [];
     const evaluationResults: EvaluationResult[] = [];
 
     // Execute controls in order (already sorted by resolver)
@@ -100,6 +106,7 @@ export class PolicyEngine {
         // Store classifier results for dependent controls
         if (control.evaluator.kind === 'classifier') {
           context.classifierResults?.set(control.id, result.issues);
+          classifiedItems.push(...(result.issues as SecurityIssue[]));
         }
 
         // Collect issues (skip classifiers - they're just data providers)
@@ -135,6 +142,7 @@ export class PolicyEngine {
     return {
       issues: allIssues,
       reviewIssues,
+      classifiedItems,
       statistics: {
         controlsEvaluated: evaluationResults.length,
         totalIssues: allIssues.length,
