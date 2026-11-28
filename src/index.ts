@@ -11,6 +11,7 @@ import { ComplianceReporter } from './reporters/compliance-reporter.js';
 import { ConsoleReporter } from './reporters/console-reporter.js';
 import { HTMLReporter } from './reporters/html-reporter.js';
 import { JSONReporter } from './reporters/json-reporter.js';
+import { MarkdownReporter } from './reporters/markdown-reporter.js';
 import { SarifReporter } from './reporters/sarif-reporter.js';
 import { AIExplainerService } from './services/ai-explainer.js';
 import type { AIModel } from './services/copilot-ai-client.js';
@@ -93,6 +94,7 @@ program
   .option('--legacy', 'Use legacy hardcoded analysis (deprecated)')
   .option('--json <file>', 'Save results as JSON to file')
   .option('--html <file>', 'Save results as HTML to file')
+  .option('--markdown <file>', 'Save markdown summary to file')
   .option('--sarif <file>', 'Save results as SARIF for GitHub Code Scanning')
   .option('--compliance <file>', 'Save compliance framework report (JSON)')
   .option(
@@ -312,6 +314,27 @@ program
           const htmlReporter = new HTMLReporter();
           htmlReporter.saveToFile(analysisResult, safePath, aiInsights);
           consoleReporter.printSuccess(`HTML report saved to ${safePath}`);
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('path traversal')) {
+            consoleReporter.printError(
+              new Error(
+                `Security error: ${error.message}\nFor security, files can only be saved in the current directory or subdirectories.`
+              )
+            );
+          } else {
+            throw error;
+          }
+        }
+      }
+
+      if (options.markdown) {
+        try {
+          const safePath = validateFilePath(options.markdown, {
+            allowedExtensions: ['.md'],
+          });
+          const markdownReporter = new MarkdownReporter();
+          markdownReporter.saveAnalysisToFile(analysisResult, safePath, aiInsights);
+          consoleReporter.printSuccess(`Markdown summary saved to ${safePath}`);
         } catch (error) {
           if (error instanceof Error && error.message.includes('path traversal')) {
             consoleReporter.printError(

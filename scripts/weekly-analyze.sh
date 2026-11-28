@@ -22,8 +22,12 @@ OUT_DIR="$REPORT_ROOT/$STAMP"
 
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 
-# launchd starts with a minimal environment; make Homebrew and nvm visible.
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+# Schedulers (launchd, systemd user timers) start with a minimal environment.
+# On macOS, prepend Homebrew paths; on Linux, rely on the user's existing PATH
+# plus nvm (loaded below).
+case "$(uname -s)" in
+  Darwin) export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" ;;
+esac
 export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 if [ -s "$NVM_DIR/nvm.sh" ]; then
   # shellcheck disable=SC1091
@@ -66,7 +70,8 @@ trap 'rm -rf "$REPO_DIR/$STAGE_DIR"' EXIT
 
 ARGS=(analyze --org "$ORG" --days "$DAYS"
   --json "$STAGE_DIR/analysis.json"
-  --html "$STAGE_DIR/analysis.html")
+  --html "$STAGE_DIR/analysis.html"
+  --markdown "$STAGE_DIR/analysis.md")
 if [ "$AI" = "true" ]; then
   ARGS+=(--ai-summary --ai-model "${HUBHELPER_AI_MODEL:-auto}")
 else
@@ -77,7 +82,7 @@ log "Analysing $ORG (last $DAYS days) -> $OUT_DIR"
 START=$SECONDS
 node dist/index.js "${ARGS[@]}" 2>&1 | tee "$OUT_DIR/console.log"
 
-for report in analysis.json analysis.html; do
+for report in analysis.json analysis.html analysis.md; do
   if [ ! -s "$STAGE_DIR/$report" ]; then
     log "ERROR: $report was not written; see $OUT_DIR/console.log"
     exit 1
