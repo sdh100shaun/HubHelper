@@ -30,7 +30,8 @@ export class DisabledActionsEvaluator extends BaseEvaluator {
     const issues: SecurityIssue[] = [];
 
     for (const repo of context.repositories) {
-      if (!repo.actions_enabled) {
+      // Archived repositories are read-only; Actions being off there is expected.
+      if (!repo.actions_enabled && !repo.archived) {
         issues.push({
           type: 'disabled-actions',
           severity,

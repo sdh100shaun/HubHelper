@@ -4,11 +4,12 @@ import type { GitHubEvent } from '../types/index.js';
 
 const mockRequest = jest.fn<() => Promise<unknown>>();
 
-jest.mock('@octokit/rest', () => ({
-  Octokit: jest.fn().mockImplementation(() => ({
+jest.mock('@octokit/rest', () => {
+  const Octokit = jest.fn().mockImplementation(() => ({
     request: mockRequest,
-  })),
-}));
+  }));
+  return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
+});
 
 function makeEvent(id: string, type = 'PushEvent'): GitHubEvent {
   return {
