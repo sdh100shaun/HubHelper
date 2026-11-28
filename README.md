@@ -240,6 +240,22 @@ export GITHUB_ORG=myorg
 npx @sdh100shaun/hubhelper analyze
 ```
 
+### Weekly Scheduled Analysis (macOS)
+
+`scripts/weekly-analyze.sh` runs `analyze` and saves dated JSON and HTML reports to `reports/weekly/<date>/`. It accepts `GH_TOKEN` or `GITHUB_TOKEN` (falling back to `gh auth token`) and selects Node.js 24 through nvm when available.
+
+```bash
+./scripts/install-weekly-analyze.sh              # launchd job: Sundays 09:00
+launchctl kickstart gui/$(id -u)/com.hubhelper.weekly-analyze   # run now
+./scripts/install-weekly-analyze.sh --uninstall
+```
+
+Customise with `HUBHELPER_ORG`, `HUBHELPER_DAYS` (default `7`), `HUBHELPER_AI` (`true`/`false`), `HUBHELPER_AI_MODEL` (default `auto`) and `HUBHELPER_REPORT_DIR`. Logs are written to `~/Library/Logs/hubhelper-weekly.log`.
+
+### Large Organisations
+
+HubHelper is tuned for organisations with hundreds of repositories: per-repository requests run in parallel, rate limits are waited out and retried, archived repositories skip Actions checks, and pull requests are only fetched for repositories pushed to within the look-back window.
+
 ## Command Reference
 
 ### `analyze`
@@ -299,7 +315,7 @@ Pull requests containing security-related changes.
 **Severity:** Low to Critical (based on keywords and labels)
 
 ### ⚙️ Disabled Actions
-Repositories with GitHub Actions disabled, missing automated security scanning.
+Repositories with GitHub Actions disabled, missing automated security scanning. Archived repositories are excluded.
 
 **Severity:** Medium
 

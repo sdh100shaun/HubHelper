@@ -66,6 +66,7 @@ jobs:
             --days ${{ inputs.days || '7' }} \
             --json security-report.json \
             --html security-report.html \
+            --markdown security-report.md \
             --no-ai
 
       - name: Upload security report
@@ -75,6 +76,7 @@ jobs:
           path: |
             security-report.json
             security-report.html
+            security-report.md
           retention-days: 90
 
       - name: Check for critical issues

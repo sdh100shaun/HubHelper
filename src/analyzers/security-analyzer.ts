@@ -81,7 +81,7 @@ export class SecurityAnalyzer {
     const issues: SecurityIssue[] = [];
 
     for (const repo of repositories) {
-      if (!repo.actions_enabled) {
+      if (!repo.actions_enabled && !repo.archived) {
         issues.push({
           type: 'disabled-actions',
           severity: 'medium',

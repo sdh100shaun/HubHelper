@@ -2,7 +2,7 @@
  * CopilotAIClient
  *
  * Thin wrapper around @github/copilot-sdk that adds:
- * - Configurable model (default: claude-sonnet-4-6)
+ * - Configurable model (default: auto)
  * - Retry with exponential backoff on transient failures
  * - Single-use session lifecycle management
  *
@@ -12,20 +12,23 @@
 import type { AssistantMessageEvent } from '@github/copilot-sdk';
 import { approveAll, CopilotClient } from '@github/copilot-sdk';
 
-export type AIModel =
-  | 'claude-sonnet-4-6'
-  | 'claude-opus-4-6'
-  | 'claude-opus-4-7'
-  | 'claude-haiku-4-5';
+/**
+ * Copilot model ID, e.g. `auto` or `claude-sonnet-5`. Available models depend
+ * on the user's Copilot plan, so any ID is accepted and validated by Copilot.
+ */
+export type AIModel = string;
+
+/** `auto` lets Copilot pick an available model, so it never goes stale. */
+export const DEFAULT_AI_MODEL: AIModel = 'auto';
 
 export interface CopilotAIClientOptions {
-  /** Model to use for completions. Defaults to claude-sonnet-4-6. */
+  /** Model to use for completions. Defaults to auto. */
   model?: AIModel;
   /** Maximum number of attempts (including the first). Defaults to 3. */
   maxAttempts?: number;
 }
 
-const DEFAULT_MODEL: AIModel = 'claude-sonnet-4-6';
+const DEFAULT_MODEL: AIModel = DEFAULT_AI_MODEL;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const BACKOFF_BASE_MS = 2000;
 

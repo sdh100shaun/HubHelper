@@ -1,5 +1,6 @@
 import { type AssistantMessageEvent, approveAll, CopilotClient } from '@github/copilot-sdk';
 import type { AnalysisResult, CodeSearchResult, SecurityIssue } from '../types/index.js';
+import { DEFAULT_AI_MODEL } from './copilot-ai-client.js';
 import { SESSION_IDLE_TIMEOUT_SECONDS } from './copilot-client-config.js';
 
 type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
@@ -70,7 +71,7 @@ export class CopilotService {
   private client: CopilotClient | null = null;
   private initPromise: Promise<boolean> | null = null;
 
-  constructor(private readonly model = 'claude-sonnet-4-5') {}
+  constructor(private readonly model = DEFAULT_AI_MODEL) {}
 
   private async init(): Promise<boolean> {
     try {

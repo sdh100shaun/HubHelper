@@ -34,6 +34,10 @@ export interface Repository {
   workflows?: Workflow[];
   open_issues_count?: number;
   updated_at?: string;
+  /** Archived repositories are read-only: no Actions, workflow runs or new PRs. */
+  archived?: boolean;
+  /** Last push to any branch; merging a PR always updates this. */
+  pushed_at?: string;
 }
 
 export interface SecurityIssueDetails {

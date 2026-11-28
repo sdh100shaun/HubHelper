@@ -10,8 +10,8 @@ const mockGetPull = jest.fn();
 const mockListFiles = jest.fn();
 const mockRequest = jest.fn();
 
-jest.mock('@octokit/rest', () => ({
-  Octokit: jest.fn().mockImplementation(() => ({
+jest.mock('@octokit/rest', () => {
+  const Octokit = jest.fn().mockImplementation(() => ({
     request: mockRequest,
     repos: {
       listForOrg: mockListForOrg,
@@ -26,8 +26,9 @@ jest.mock('@octokit/rest', () => ({
       get: mockGetPull,
       listFiles: mockListFiles,
     },
-  })),
-}));
+  }));
+  return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
+});
 
 describe('GitHubFetcher', () => {
   let fetcher: GitHubFetcher;
@@ -613,6 +614,80 @@ describe('GitHubFetcher', () => {
       mockRequest.mockRejectedValue(new Error('API rate limit exceeded'));
 
       await expect(fetcher.searchCode('eval(')).rejects.toThrow('API rate limit exceeded');
+    });
+  });
+
+  describe('large organisation optimisations', () => {
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+    beforeEach(() => {
+      for (const mock of [mockListForOrg, mockGetRepo, mockListPulls, mockListRepoWorkflows]) {
+        mock.mockReset();
+      }
+      mockGetGithubActionsPermissions.mockReset();
+      mockGetGithubActionsPermissions.mockResolvedValue({ data: { enabled: false } });
+      mockGetRepo.mockResolvedValue({ data: {} });
+      mockListPulls.mockResolvedValue({ data: [] });
+    });
+
+    it('uses security_and_analysis from the org listing and falls back to repos.get', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [
+          {
+            name: 'listed',
+            full_name: 'test-org/listed',
+            private: false,
+            security_and_analysis: { secret_scanning: { status: 'enabled' } },
+          },
+          { name: 'unlisted', full_name: 'test-org/unlisted', private: false },
+        ],
+      });
+      mockGetRepo.mockResolvedValue({
+        data: { security_and_analysis: { dependabot_security_updates: { status: 'enabled' } } },
+      });
+
+      const repos = await fetcher.getRepositories(false);
+
+      expect(repos.map((r) => r.security_enabled)).toEqual([true, true]);
+      expect(mockGetRepo).toHaveBeenCalledTimes(1);
+      expect(mockGetRepo).toHaveBeenCalledWith({ owner: 'test-org', repo: 'unlisted' });
+    });
+
+    it('skips Actions calls for archived repositories', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ name: 'old', full_name: 'test-org/old', private: false, archived: true }],
+      });
+
+      const [repo] = await fetcher.getRepositories();
+
+      expect(repo.archived).toBe(true);
+      expect(repo.actions_enabled).toBe(false);
+      expect(mockGetGithubActionsPermissions).not.toHaveBeenCalled();
+      expect(mockListRepoWorkflows).not.toHaveBeenCalled();
+    });
+
+    it('reuses cached repositories and only lists PRs for repos pushed in the window', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [
+          { name: 'active', full_name: 'test-org/active', private: false, pushed_at: daysAgo(1) },
+          { name: 'stale', full_name: 'test-org/stale', private: false, pushed_at: daysAgo(30) },
+          { name: 'unknown', full_name: 'test-org/unknown', private: false },
+          {
+            name: 'archived',
+            full_name: 'test-org/archived',
+            private: false,
+            archived: true,
+            pushed_at: daysAgo(1),
+          },
+        ],
+      });
+
+      await fetcher.getRepositories();
+      await fetcher.getRecentPullRequests(7);
+
+      expect(mockListForOrg).toHaveBeenCalledTimes(1);
+      const listed = mockListPulls.mock.calls.map((c) => (c[0] as { repo: string }).repo);
+      expect(listed.sort()).toEqual(['active', 'unknown']);
     });
   });
 });
