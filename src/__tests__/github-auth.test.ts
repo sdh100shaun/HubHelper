@@ -2,9 +2,10 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { Octokit } from '@octokit/rest';
 import { createGitHubClient, describeAuth, resolveAuthFromEnv } from '../services/github-auth.js';
 
-jest.mock('@octokit/rest', () => ({
-  Octokit: jest.fn().mockImplementation(() => ({})),
-}));
+jest.mock('@octokit/rest', () => {
+  const Octokit = jest.fn().mockImplementation(() => ({}));
+  return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
+});
 
 jest.mock('@octokit/auth-app', () => ({
   createAppAuth: jest.fn(),
@@ -94,7 +95,24 @@ describe('createGitHubClient', () => {
 
   it('creates a PAT-authenticated client', () => {
     createGitHubClient({ mode: 'pat', token: 'ghp_abc' });
-    expect(MockOctokit).toHaveBeenCalledWith({ auth: 'ghp_abc' });
+    expect(MockOctokit).toHaveBeenCalledWith(expect.objectContaining({ auth: 'ghp_abc' }));
+  });
+
+  it('retries rate-limited requests a bounded number of times', () => {
+    createGitHubClient({ mode: 'pat', token: 'ghp_abc' });
+    const { throttle } = MockOctokit.mock.calls[0][0] as {
+      throttle: {
+        onRateLimit: (...args: unknown[]) => boolean;
+        onSecondaryRateLimit: (...args: unknown[]) => boolean;
+      };
+    };
+    const octokit = { log: { warn: jest.fn() } };
+    const request = { method: 'GET', url: '/repos/{owner}/{repo}' };
+
+    expect(throttle.onRateLimit(60, request, octokit, 0)).toBe(true);
+    expect(throttle.onSecondaryRateLimit(60, request, octokit, 1)).toBe(true);
+    expect(throttle.onRateLimit(60, request, octokit, 2)).toBe(false);
+    expect(octokit.log.warn).toHaveBeenCalledTimes(2);
   });
 
   it('creates an App-authenticated client with inline private key', () => {

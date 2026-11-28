@@ -111,7 +111,11 @@ export class ListReportGenerator {
 
   // Private helper methods
 
-  private countSecurityIssues(repo: { actions_enabled: boolean; security_enabled: boolean }): {
+  private countSecurityIssues(repo: {
+    actions_enabled: boolean;
+    security_enabled: boolean;
+    archived?: boolean;
+  }): {
     total: number;
     critical: number;
     high: number;
@@ -120,7 +124,7 @@ export class ListReportGenerator {
     const critical = 0;
     let high = 0;
 
-    if (!repo.actions_enabled) {
+    if (!repo.actions_enabled && !repo.archived) {
       total++;
       high++;
     }
@@ -134,12 +138,12 @@ export class ListReportGenerator {
   }
 
   private generateRecommendations(
-    repos: Array<{ actions_enabled: boolean; security_enabled: boolean }>,
+    repos: Array<{ actions_enabled: boolean; security_enabled: boolean; archived?: boolean }>,
     issues: { totalIssues: number; criticalIssues: number; highIssues: number }
   ): string[] {
     const recommendations: string[] = [];
 
-    const actionsDisabled = repos.filter((r) => !r.actions_enabled).length;
+    const actionsDisabled = repos.filter((r) => !r.actions_enabled && !r.archived).length;
     if (actionsDisabled > 0) {
       recommendations.push(
         `⚙️ Enable GitHub Actions on ${actionsDisabled} ${actionsDisabled === 1 ? 'repository' : 'repositories'} for automated CI/CD`

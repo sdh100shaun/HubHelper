@@ -13,6 +13,7 @@ import { ComplianceReporter } from './reporters/compliance-reporter.js';
 import { ConsoleReporter } from './reporters/console-reporter.js';
 import { HTMLReporter } from './reporters/html-reporter.js';
 import { JSONReporter } from './reporters/json-reporter.js';
+import { MarkdownReporter } from './reporters/markdown-reporter.js';
 import { SarifReporter } from './reporters/sarif-reporter.js';
 import { AIExplainerService } from './services/ai-explainer.js';
 import type { AIModel } from './services/copilot-ai-client.js';
@@ -101,6 +102,7 @@ program
   .option('--legacy', 'Use legacy hardcoded analysis (deprecated)')
   .option('--json <file>', 'Save results as JSON to file')
   .option('--html <file>', 'Save results as HTML to file')
+  .option('--markdown <file>', 'Save markdown summary to file')
   .option('--sarif <file>', 'Save results as SARIF for GitHub Code Scanning')
   .option('--compliance <file>', 'Save compliance framework report (JSON)')
   .option(
@@ -111,7 +113,7 @@ program
   .option('--no-ai', 'Disable AI-powered insights')
   .option('--ai-explain', 'Generate per-issue AI explanations (requires Copilot)')
   .option('--ai-summary', 'Generate AI executive summary (requires Copilot)')
-  .option('--ai-model <model>', 'Override AI model (e.g. claude-opus-4-7)')
+  .option('--ai-model <model>', 'Override AI model (default: auto, e.g. claude-sonnet-5)')
   .action(async (options) => {
     const consoleReporter = new ConsoleReporter();
 
@@ -212,7 +214,8 @@ program
             total_repos: repositories.length,
             total_prs: pullRequests.length,
             self_merges: engineResult.issues.filter((i) => i.type === 'self-merge').length,
-            security_prs: engineResult.issues.filter((i) => i.type === 'security-pr').length,
+            security_prs: engineResult.classifiedItems.filter((i) => i.type === 'security-pr')
+              .length,
             repos_with_disabled_actions: engineResult.issues.filter(
               (i) => i.type === 'disabled-actions'
             ).length,
@@ -232,7 +235,7 @@ program
 
       // Generate AI insights
       let aiInsights: string | undefined;
-      const copilotService = new CopilotService();
+      const copilotService = new CopilotService(options.aiModel || undefined);
       try {
         if (options.ai !== false) {
           spinner.start('Generating AI-powered insights...');
@@ -321,6 +324,27 @@ program
           const htmlReporter = new HTMLReporter();
           htmlReporter.saveToFile(analysisResult, safePath, aiInsights);
           consoleReporter.printSuccess(`HTML report saved to ${safePath}`);
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('path traversal')) {
+            consoleReporter.printError(
+              new Error(
+                `Security error: ${error.message}\nFor security, files can only be saved in the current directory or subdirectories.`
+              )
+            );
+          } else {
+            throw error;
+          }
+        }
+      }
+
+      if (options.markdown) {
+        try {
+          const safePath = validateFilePath(options.markdown, {
+            allowedExtensions: ['.md'],
+          });
+          const markdownReporter = new MarkdownReporter();
+          markdownReporter.saveAnalysisToFile(analysisResult, safePath, aiInsights);
+          consoleReporter.printSuccess(`Markdown summary saved to ${safePath}`);
         } catch (error) {
           if (error instanceof Error && error.message.includes('path traversal')) {
             consoleReporter.printError(
@@ -1027,7 +1051,7 @@ program
   .requiredOption('--control-id <id>', 'Control ID to assign (e.g. HH-GH-011)', 'HH-GH-011')
   .option('--save', 'Write generated files to disk')
   .option('--output-dir <dir>', 'Directory for generated YAML snippets', 'policies/generated')
-  .option('--ai-model <model>', 'AI model to use (default: claude-sonnet-4-6)')
+  .option('--ai-model <model>', 'AI model to use (default: auto)')
   .action(async (options) => {
     const consoleReporter = new ConsoleReporter();
     const author = new PolicyAuthorService({

@@ -161,6 +161,21 @@ describe('SecurityAnalyzer', () => {
 
       expect(issues).toHaveLength(0);
     });
+
+    it('should not flag archived repositories', () => {
+      const repositories: Repository[] = [
+        {
+          name: 'old',
+          full_name: 'test/old',
+          private: false,
+          actions_enabled: false,
+          security_enabled: false,
+          archived: true,
+        },
+      ];
+
+      expect(analyzer.analyzeDisabledActions(repositories)).toHaveLength(0);
+    });
   });
 
   describe('analyzePausedWorkflows', () => {
