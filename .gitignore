@@ -11,3 +11,6 @@ _site/
 .claude/
 playwright-report/
 test-results/
+
+# Weekly HubHelper reports (scripts/weekly-analyze.sh)
+reports/weekly/
