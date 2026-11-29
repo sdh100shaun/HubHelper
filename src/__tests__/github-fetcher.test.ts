@@ -715,7 +715,11 @@ describe('GitHubFetcher', () => {
       mockListFiles.mockResolvedValue({ data: [] });
       mockListReviews.mockResolvedValue({
         data: [
-          { state: 'APPROVED', user: { login: 'reviewer', type: 'User' } },
+          {
+            state: 'APPROVED',
+            user: { login: 'reviewer', type: 'User' },
+            submitted_at: daysAgo(1.5),
+          },
           { state: 'COMMENTED', user: { login: 'copilot[bot]', type: 'Bot' } },
         ],
       });

@@ -213,6 +213,20 @@ describe('CopilotService', () => {
   // ── explainIssue ────────────────────────────────────────────────────────────
 
   describe('explainIssue', () => {
+    it('does not claim a self-merged security PR lacked review when approval data is unavailable', async () => {
+      mockStart.mockRejectedValue(new Error('no CLI'));
+      service = new CopilotService();
+      const issue: SecurityIssue = {
+        ...SELF_MERGE_ISSUE,
+        type: 'security-pr',
+        details: { title: 'fix: patch', was_self_merged: true },
+      };
+
+      const explanation = await service.explainIssue(issue);
+
+      expect(explanation).not.toContain('without external review');
+    });
+
     it('returns AI explanation when SDK is available', async () => {
       mockSendAndWait.mockResolvedValue({ data: { content: 'Alice merged her own PR.' } });
 

@@ -67,6 +67,7 @@ export class SecurityAnalyzer {
             merged_by: pr.merged_by ?? undefined,
             merged_at: pr.merged_at ?? undefined,
             was_self_merged: wasSelfMerged,
+            approved_by: pr.approved_by,
             labels: pr.labels,
             files_changed: pr.files_changed.slice(0, 10), // Limit to first 10 files
           },

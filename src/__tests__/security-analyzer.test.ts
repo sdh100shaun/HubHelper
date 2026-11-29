@@ -95,6 +95,7 @@ describe('SecurityAnalyzer', () => {
           labels: ['security'],
           is_security_related: true,
           files_changed: [],
+          approved_by: ['reviewer'],
         },
       ];
 
@@ -102,6 +103,7 @@ describe('SecurityAnalyzer', () => {
 
       expect(issues).toHaveLength(1);
       expect(issues[0].type).toBe('security-pr');
+      expect(issues[0].details.approved_by).toEqual(['reviewer']);
     });
 
     it('should assign critical severity for CVE-related PRs', () => {
