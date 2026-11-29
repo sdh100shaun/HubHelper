@@ -1,7 +1,7 @@
 # HubHelper
 
-[![CI](https://github.com/sdh100shaun/gh-tools/workflows/CI/badge.svg)](https://github.com/sdh100shaun/gh-tools/actions/workflows/ci.yml)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org)
+[![CI](https://github.com/sdh100shaun/HubHelper/workflows/CI/badge.svg)](https://github.com/sdh100shaun/HubHelper/actions/workflows/ci.yml)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen)](https://nodejs.org)
 [![npm version](https://img.shields.io/npm/v/@sdh100shaun/hubhelper)](https://www.npmjs.com/package/@sdh100shaun/hubhelper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -40,7 +40,7 @@ AI-powered policy-driven security analysis tool for GitHub organizations. Uses d
 - Schedule security scans with GitHub Actions
 - GitHub Code Scanning integration via SARIF upload
 - Use GitHub Apps for automated workflows
-- See [GitHub App Setup](https://sdh100shaun.github.io/HubHelper/docs/github-app/) for automated scanning
+- See [GitHub App Setup](https://sdh100shaun.github.io/HubHelper/pages/github-app/) for automated scanning
 
 ## Requirements
 
@@ -74,8 +74,8 @@ hubhelper analyze --org <your-org>
 Clone and install for development:
 
 ```bash
-git clone https://github.com/sdh100shaun/gh-tools.git
-cd gh-tools
+git clone https://github.com/sdh100shaun/HubHelper.git
+cd HubHelper
 npm install
 ```
 
@@ -323,7 +323,7 @@ App, secrets and customisation.
 ## Security Issues Detected
 
 ### 🔀 Self-Merges
-Pull requests where the author merged their own changes without external review.
+Pull requests where the author merged their own changes without an approving review from someone else. A PR counts as externally approved when another (non-bot) user's latest review is an approval; comments alone don't count, and a later change request or dismissal cancels the approval. Set `ignore_externally_approved: false` on HH-GH-001 to report every self-merge regardless of approvals.
 
 **Severity:** Medium to High (High if security-related)
 
@@ -348,7 +348,7 @@ Workflows that have been manually disabled by a user.
 **Severity:** Low
 
 ### ⚠️ Unreviewed Security PRs
-Security-related pull requests merged without external review.
+Security-related pull requests merged by their author without an approving review from someone else.
 
 **Severity:** Critical
 

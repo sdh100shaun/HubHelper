@@ -14,6 +14,7 @@ import type {
   EvaluatorKind,
   Severity,
 } from '../policy/types.js';
+import { pullRequestKey } from '../utils/security-utils.js';
 
 /**
  * Abstract base evaluator with parameter validation helpers
@@ -134,6 +135,55 @@ export abstract class BaseEvaluator implements Evaluator {
     if (!value.every((item) => typeof item === 'string')) {
       throw new ParameterValidationError(
         `Parameter '${key}' must be an array of strings`,
+        this.controlId,
+        key
+      );
+    }
+
+    return value;
+  }
+
+  /**
+   * Build `repository#number` keys for PRs flagged by the security PR classifier
+   */
+  protected collectSecurityPRKeys(classifierResults: unknown): Set<string> {
+    const keys = new Set<string>();
+    if (!Array.isArray(classifierResults)) return keys;
+
+    for (const issue of classifierResults) {
+      if (typeof issue !== 'object' || issue === null) continue;
+      const { repository, details } = issue as { repository?: unknown; details?: unknown };
+      if (typeof details !== 'object' || details === null || !('pr_number' in details)) continue;
+      keys.add(pullRequestKey(String(repository), details.pr_number as number));
+    }
+
+    return keys;
+  }
+
+  /**
+   * Get boolean parameter
+   */
+  protected getBooleanParam(
+    parameters: Record<string, unknown>,
+    key: string,
+    required = true
+  ): boolean | undefined {
+    const value = parameters[key];
+
+    if (value === undefined) {
+      if (required) {
+        throw new ParameterValidationError(
+          `Required parameter '${key}' is missing`,
+          this.controlId,
+          key
+        );
+      }
+      return undefined;
+    }
+
+    if (typeof value !== 'boolean') {
+      throw new ParameterValidationError(
+        `Parameter '${key}' must be a boolean, got ${typeof value}`,
         this.controlId,
         key
       );

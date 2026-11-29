@@ -10,7 +10,7 @@ import type {
   WorkflowRun,
 } from '../types/index.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
-import { isSecurityRelated } from '../utils/security-utils.js';
+import { getExternalApprovers, isSecurityRelated } from '../utils/security-utils.js';
 import { type AuthConfig, createGitHubClient } from './github-auth.js';
 
 /** Per-repository API requests kept in flight at once. */
@@ -179,6 +179,36 @@ export class GitHubFetcher {
     return prsPerRepo.flat();
   }
 
+  async getPullRequestApprovers(
+    repository: string,
+    pullNumber: number,
+    author: string,
+    mergedAt: string | null
+  ): Promise<string[] | undefined> {
+    const mergedTimestamp = mergedAt ? Date.parse(mergedAt) : Number.NaN;
+    const repoName = repository.split('/').pop();
+    if (!repoName || !Number.isFinite(mergedTimestamp)) return undefined;
+
+    try {
+      const reviews = await this.octokit.paginate(this.octokit.pulls.listReviews, {
+        owner: this.org,
+        repo: repoName,
+        pull_number: pullNumber,
+        per_page: 100,
+      });
+
+      return getExternalApprovers(
+        reviews.filter(
+          (review) =>
+            review.submitted_at != null && Date.parse(review.submitted_at) <= mergedTimestamp
+        ),
+        author
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
   private async getMergedPullRequests(repo: Repository, since: Date): Promise<PullRequest[]> {
     const result: PullRequest[] = [];
 
@@ -198,8 +228,21 @@ export class GitHubFetcher {
         const mergedDate = new Date(pr.merged_at);
         if (mergedDate < since) continue;
 
-        // Files and full details (for merged_by) are independent requests
-        const [{ data: files }, { data: fullPR }] = await Promise.all([
+        // Files and full details are required; review data may be unavailable.
+        const reviewsPromise = this.octokit
+          .paginate(this.octokit.pulls.listReviews, {
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+            per_page: 100,
+          })
+          .catch(() => {
+            console.warn(
+              `Review data unavailable for ${repo.full_name}#${pr.number}; approval status is unknown.`
+            );
+            return undefined;
+          });
+        const [{ data: files }, { data: fullPR }, reviews] = await Promise.all([
           this.octokit.pulls.listFiles({
             owner: this.org,
             repo: repo.name,
@@ -210,6 +253,7 @@ export class GitHubFetcher {
             repo: repo.name,
             pull_number: pr.number,
           }),
+          reviewsPromise,
         ]);
 
         const filesChanged = files.map((f) => f.filename);
@@ -220,11 +264,13 @@ export class GitHubFetcher {
           filesChanged
         );
 
+        const author = pr.user?.login || 'unknown';
+
         result.push({
           number: pr.number,
           title: pr.title,
           url: pr.html_url,
-          author: pr.user?.login || 'unknown',
+          author,
           merged_by: fullPR.merged_by?.login || null,
           merged_at: pr.merged_at,
           created_at: pr.created_at,
@@ -232,6 +278,16 @@ export class GitHubFetcher {
           labels: pr.labels.map((l) => l.name),
           is_security_related: securityRelated,
           files_changed: filesChanged,
+          approved_by: reviews
+            ? getExternalApprovers(
+                reviews.filter(
+                  (review) =>
+                    review.submitted_at != null &&
+                    new Date(review.submitted_at).getTime() <= mergedDate.getTime()
+                ),
+                author
+              )
+            : undefined,
         });
       }
     } catch (error) {

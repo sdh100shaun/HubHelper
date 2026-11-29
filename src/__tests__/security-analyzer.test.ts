@@ -24,6 +24,7 @@ describe('SecurityAnalyzer', () => {
           labels: [],
           is_security_related: false,
           files_changed: [],
+          approved_by: [],
         },
       ];
 
@@ -32,6 +33,26 @@ describe('SecurityAnalyzer', () => {
       expect(issues).toHaveLength(1);
       expect(issues[0].type).toBe('self-merge');
       expect(issues[0].severity).toBe('medium');
+    });
+
+    it('does not treat unavailable approval data as confirmed no approval', () => {
+      const pullRequests: PullRequest[] = [
+        {
+          number: 1,
+          title: 'Test PR',
+          url: 'https://github.com/test/repo/pull/1',
+          author: 'user1',
+          merged_by: 'user1',
+          merged_at: '2026-01-01T00:00:00Z',
+          created_at: '2026-01-01T00:00:00Z',
+          repository: 'test/repo',
+          labels: [],
+          is_security_related: false,
+          files_changed: [],
+        },
+      ];
+
+      expect(analyzer.analyzeSelfMerges(pullRequests)).toHaveLength(0);
     });
 
     it('should flag security-related self-merges as high severity', () => {
@@ -48,6 +69,7 @@ describe('SecurityAnalyzer', () => {
           labels: ['security'],
           is_security_related: true,
           files_changed: [],
+          approved_by: [],
         },
       ];
 
@@ -95,6 +117,7 @@ describe('SecurityAnalyzer', () => {
           labels: ['security'],
           is_security_related: true,
           files_changed: [],
+          approved_by: ['reviewer'],
         },
       ];
 
@@ -102,6 +125,7 @@ describe('SecurityAnalyzer', () => {
 
       expect(issues).toHaveLength(1);
       expect(issues[0].type).toBe('security-pr');
+      expect(issues[0].details.approved_by).toEqual(['reviewer']);
     });
 
     it('should assign critical severity for CVE-related PRs', () => {
@@ -269,6 +293,7 @@ describe('SecurityAnalyzer', () => {
           labels: [],
           is_security_related: false,
           files_changed: [],
+          approved_by: [],
         },
       ];
 
