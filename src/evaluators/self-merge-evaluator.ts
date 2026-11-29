@@ -3,13 +3,20 @@
  *
  * Detects pull requests that were merged by their author.
  * Uses security PR classifier (HH-GH-003) to apply conditional severity.
+ * PRs approved by someone other than the author are not flagged unless
+ * `ignore_externally_approved` is set to false.
  *
  * @module evaluators/self-merge-evaluator
  */
 
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
-import type { PullRequest, SecurityIssue } from '../types/index.js';
+import type { SecurityIssue } from '../types/index.js';
+import {
+  hasConfirmedNoExternalApproval,
+  isSelfMerged,
+  pullRequestKey,
+} from '../utils/security-utils.js';
 import { BaseEvaluator } from './base-evaluator.js';
 
 /**
@@ -32,57 +39,45 @@ export class SelfMergeEvaluator extends BaseEvaluator {
       this.getSeverityParam(parameters, 'severity_if_security', false) || 'high';
     const severityDefault =
       this.getSeverityParam(parameters, 'severity_default', false) || severity;
+    const ignoreApproved =
+      this.getBooleanParam(parameters, 'ignore_externally_approved', false) ?? true;
 
     // Get classifier results (if available)
     const classifierResults = context.classifierResults?.get('HH-GH-003');
-    const securityPRs = new Set<number>();
-
-    // Build set of security PR numbers from classifier
-    if (classifierResults && Array.isArray(classifierResults)) {
-      for (const issue of classifierResults) {
-        if (
-          typeof issue === 'object' &&
-          issue !== null &&
-          'details' in issue &&
-          typeof issue.details === 'object' &&
-          issue.details !== null &&
-          'pr_number' in issue.details
-        ) {
-          securityPRs.add(issue.details.pr_number as number);
-        }
-      }
-    }
+    const securityPRs = this.collectSecurityPRKeys(classifierResults);
 
     // Detect self-merged PRs
     const issues: SecurityIssue[] = [];
 
     for (const pr of context.pullRequests) {
-      if (this.isSelfMerged(pr)) {
-        const isSecurityRelated = securityPRs.has(pr.number);
-        const issueSeverity = isSecurityRelated ? severityIfSecurity : severityDefault;
+      if (!isSelfMerged(pr)) continue;
+      if (ignoreApproved && !hasConfirmedNoExternalApproval(pr)) continue;
 
-        issues.push({
-          type: 'self-merge',
-          severity: issueSeverity,
-          repository: pr.repository,
-          description: isSecurityRelated
-            ? `Security-related PR #${pr.number} was self-merged by ${pr.author}`
-            : `PR #${pr.number} was self-merged by ${pr.author}`,
-          details: {
-            pr_number: pr.number,
-            title: pr.title,
-            url: pr.url,
-            author: pr.author,
-            merged_by: pr.merged_by,
-            merged_at: pr.merged_at,
-            was_self_merged: true,
-            labels: pr.labels,
-            files_changed: pr.files_changed,
-            is_security_related: isSecurityRelated,
-          },
-          detected_at: new Date().toISOString(),
-        });
-      }
+      const isSecurityRelated = securityPRs.has(pullRequestKey(pr.repository, pr.number));
+      const issueSeverity = isSecurityRelated ? severityIfSecurity : severityDefault;
+
+      issues.push({
+        type: 'self-merge',
+        severity: issueSeverity,
+        repository: pr.repository,
+        description: isSecurityRelated
+          ? `Security-related PR #${pr.number} was self-merged by ${pr.author}`
+          : `PR #${pr.number} was self-merged by ${pr.author}`,
+        details: {
+          pr_number: pr.number,
+          title: pr.title,
+          url: pr.url,
+          author: pr.author,
+          merged_by: pr.merged_by,
+          merged_at: pr.merged_at,
+          was_self_merged: true,
+          labels: pr.labels,
+          files_changed: pr.files_changed,
+          is_security_related: isSecurityRelated,
+          approved_by: pr.approved_by,
+        },
+        detected_at: new Date().toISOString(),
+      });
     }
 
     return {
@@ -93,13 +88,6 @@ export class SelfMergeEvaluator extends BaseEvaluator {
         executionTimeMs: Date.now() - startTime,
       },
     };
-  }
-
-  /**
-   * Check if PR was self-merged
-   */
-  private isSelfMerged(pr: PullRequest): boolean {
-    return pr.author === pr.merged_by && pr.merged_by !== null;
   }
 
   validateParameters(parameters: Record<string, unknown>): void {
@@ -114,5 +102,7 @@ export class SelfMergeEvaluator extends BaseEvaluator {
     if (severityDefault !== undefined) {
       this.getSeverityParam(parameters, 'severity_default', false);
     }
+
+    this.getBooleanParam(parameters, 'ignore_externally_approved', false);
   }
 }

@@ -9,8 +9,23 @@ import type {
   WorkflowJob,
   WorkflowRun,
 } from '../types/index.js';
-import { isSecurityRelated } from '../utils/security-utils.js';
+import { mapWithConcurrency } from '../utils/concurrency.js';
+import { getExternalApprovers, isSecurityRelated } from '../utils/security-utils.js';
 import { type AuthConfig, createGitHubClient } from './github-auth.js';
+
+/** Per-repository API requests kept in flight at once. */
+const REPO_CONCURRENCY = 8;
+
+type OrgRepo = Awaited<ReturnType<Octokit['repos']['listForOrg']>>['data'][number];
+
+function isSecurityAnalysisEnabled(
+  analysis: OrgRepo['security_and_analysis'] | undefined
+): boolean {
+  return (
+    analysis?.secret_scanning?.status === 'enabled' ||
+    analysis?.dependabot_security_updates?.status === 'enabled'
+  );
+}
 
 export class GitHubFetcher {
   private octokit: Octokit;
@@ -24,7 +39,7 @@ export class GitHubFetcher {
   }
 
   async getRepositories(includeWorkflows = true): Promise<Repository[]> {
-    const repos: Repository[] = [];
+    const orgRepos: OrgRepo[] = [];
     let page = 1;
     const perPage = 100;
 
@@ -37,62 +52,75 @@ export class GitHubFetcher {
       });
 
       if (data.length === 0) break;
-
-      for (const repo of data) {
-        // Check if Actions is enabled
-        let actionsEnabled = false;
-        try {
-          const { data: actionsData } =
-            await this.octokit.actions.getGithubActionsPermissionsRepository({
-              owner: this.org,
-              repo: repo.name,
-            });
-          actionsEnabled = actionsData.enabled;
-        } catch (_error) {
-          // If we get a 404, Actions might not be enabled
-          actionsEnabled = false;
-        }
-
-        // Check security settings
-        let securityEnabled = false;
-        try {
-          const { data: securityData } = await this.octokit.repos.get({
-            owner: this.org,
-            repo: repo.name,
-          });
-          securityEnabled =
-            securityData.security_and_analysis?.secret_scanning?.status === 'enabled' ||
-            securityData.security_and_analysis?.dependabot_security_updates?.status === 'enabled';
-        } catch (_error) {
-          securityEnabled = false;
-        }
-
-        // Get workflows if Actions is enabled and requested
-        let workflows: Workflow[] | undefined;
-        if (actionsEnabled && includeWorkflows) {
-          workflows = await this.getWorkflows(repo.name);
-        }
-
-        repos.push({
-          name: repo.name,
-          full_name: repo.full_name,
-          private: repo.private,
-          actions_enabled: actionsEnabled,
-          security_enabled: securityEnabled,
-          workflows,
-          open_issues_count: repo.open_issues_count ?? undefined,
-          updated_at: repo.updated_at ?? undefined,
-        });
-      }
+      orgRepos.push(...data);
 
       if (data.length < perPage) break;
       page++;
     }
 
-    // Cache repos for workflow run fetching
+    const repos = await mapWithConcurrency(orgRepos, REPO_CONCURRENCY, (repo) =>
+      this.buildRepository(repo, includeWorkflows)
+    );
+
+    // Cache repos for PR and workflow run fetching
     this.cachedRepos = repos;
 
     return repos;
+  }
+
+  private async buildRepository(repo: OrgRepo, includeWorkflows: boolean): Promise<Repository> {
+    const archived = repo.archived === true;
+
+    // Archived repositories cannot run Actions, so skip the per-repo Actions calls.
+    let actionsEnabled = false;
+    if (!archived) {
+      try {
+        const { data: actionsData } =
+          await this.octokit.actions.getGithubActionsPermissionsRepository({
+            owner: this.org,
+            repo: repo.name,
+          });
+        actionsEnabled = actionsData.enabled;
+      } catch (_error) {
+        // If we get a 404, Actions might not be enabled
+        actionsEnabled = false;
+      }
+    }
+
+    // The org listing includes security_and_analysis when the token can see it;
+    // only fall back to a per-repo request when it is missing.
+    let securityEnabled = false;
+    if (repo.security_and_analysis) {
+      securityEnabled = isSecurityAnalysisEnabled(repo.security_and_analysis);
+    } else {
+      try {
+        const { data: securityData } = await this.octokit.repos.get({
+          owner: this.org,
+          repo: repo.name,
+        });
+        securityEnabled = isSecurityAnalysisEnabled(securityData.security_and_analysis);
+      } catch (_error) {
+        securityEnabled = false;
+      }
+    }
+
+    let workflows: Workflow[] | undefined;
+    if (actionsEnabled && includeWorkflows) {
+      workflows = await this.getWorkflows(repo.name);
+    }
+
+    return {
+      name: repo.name,
+      full_name: repo.full_name,
+      private: repo.private,
+      actions_enabled: actionsEnabled,
+      security_enabled: securityEnabled,
+      workflows,
+      open_issues_count: repo.open_issues_count ?? undefined,
+      updated_at: repo.updated_at ?? undefined,
+      archived,
+      pushed_at: repo.pushed_at ?? undefined,
+    };
   }
 
   async getWorkflows(repoName: string): Promise<Workflow[]> {
@@ -136,120 +164,191 @@ export class GitHubFetcher {
     const since = new Date();
     since.setDate(since.getDate() - daysBack);
 
-    const repos = await this.getRepositories();
-    const allPRs: PullRequest[] = [];
+    const repos = this.cachedRepos || (await this.getRepositories());
 
-    for (const repo of repos) {
-      try {
-        const { data: prs } = await this.octokit.pulls.list({
-          owner: this.org,
-          repo: repo.name,
-          state: 'closed',
-          sort: 'updated',
-          direction: 'desc',
-          per_page: 100,
+    // Merging a PR pushes to the base branch, so repos with no push inside the
+    // window cannot have merged PRs in it. Unknown push times are still checked.
+    const activeRepos = repos.filter(
+      (repo) => !repo.archived && (!repo.pushed_at || new Date(repo.pushed_at) >= since)
+    );
+
+    const prsPerRepo = await mapWithConcurrency(activeRepos, REPO_CONCURRENCY, (repo) =>
+      this.getMergedPullRequests(repo, since)
+    );
+
+    return prsPerRepo.flat();
+  }
+
+  async getPullRequestApprovers(
+    repository: string,
+    pullNumber: number,
+    author: string,
+    mergedAt: string | null
+  ): Promise<string[] | undefined> {
+    const mergedTimestamp = mergedAt ? Date.parse(mergedAt) : Number.NaN;
+    const repoName = repository.split('/').pop();
+    if (!repoName || !Number.isFinite(mergedTimestamp)) return undefined;
+
+    try {
+      const reviews = await this.octokit.paginate(this.octokit.pulls.listReviews, {
+        owner: this.org,
+        repo: repoName,
+        pull_number: pullNumber,
+        per_page: 100,
+      });
+
+      return getExternalApprovers(
+        reviews.filter(
+          (review) =>
+            review.submitted_at != null && Date.parse(review.submitted_at) <= mergedTimestamp
+        ),
+        author
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async getMergedPullRequests(repo: Repository, since: Date): Promise<PullRequest[]> {
+    const result: PullRequest[] = [];
+
+    try {
+      const { data: prs } = await this.octokit.pulls.list({
+        owner: this.org,
+        repo: repo.name,
+        state: 'closed',
+        sort: 'updated',
+        direction: 'desc',
+        per_page: 100,
+      });
+
+      for (const pr of prs) {
+        if (!pr.merged_at) continue;
+
+        const mergedDate = new Date(pr.merged_at);
+        if (mergedDate < since) continue;
+
+        // Files and full details are required; review data may be unavailable.
+        const reviewsPromise = this.octokit
+          .paginate(this.octokit.pulls.listReviews, {
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+            per_page: 100,
+          })
+          .catch(() => {
+            console.warn(
+              `Review data unavailable for ${repo.full_name}#${pr.number}; approval status is unknown.`
+            );
+            return undefined;
+          });
+        const [{ data: files }, { data: fullPR }, reviews] = await Promise.all([
+          this.octokit.pulls.listFiles({
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+          }),
+          this.octokit.pulls.get({
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+          }),
+          reviewsPromise,
+        ]);
+
+        const filesChanged = files.map((f) => f.filename);
+        const securityRelated = isSecurityRelated(
+          pr.title,
+          pr.body || '',
+          pr.labels.map((l) => l.name),
+          filesChanged
+        );
+
+        const author = pr.user?.login || 'unknown';
+
+        result.push({
+          number: pr.number,
+          title: pr.title,
+          url: pr.html_url,
+          author,
+          merged_by: fullPR.merged_by?.login || null,
+          merged_at: pr.merged_at,
+          created_at: pr.created_at,
+          repository: repo.full_name,
+          labels: pr.labels.map((l) => l.name),
+          is_security_related: securityRelated,
+          files_changed: filesChanged,
+          approved_by: reviews
+            ? getExternalApprovers(
+                reviews.filter(
+                  (review) =>
+                    review.submitted_at != null &&
+                    new Date(review.submitted_at).getTime() <= mergedDate.getTime()
+                ),
+                author
+              )
+            : undefined,
         });
-
-        for (const pr of prs) {
-          if (!pr.merged_at) continue;
-
-          const mergedDate = new Date(pr.merged_at);
-          if (mergedDate < since) continue;
-
-          // Get PR files
-          const { data: files } = await this.octokit.pulls.listFiles({
-            owner: this.org,
-            repo: repo.name,
-            pull_number: pr.number,
-          });
-
-          const filesChanged = files.map((f) => f.filename);
-          const securityRelated = isSecurityRelated(
-            pr.title,
-            pr.body || '',
-            pr.labels.map((l) => l.name),
-            filesChanged
-          );
-
-          // Fetch full PR details to get merged_by info
-          const { data: fullPR } = await this.octokit.pulls.get({
-            owner: this.org,
-            repo: repo.name,
-            pull_number: pr.number,
-          });
-
-          allPRs.push({
-            number: pr.number,
-            title: pr.title,
-            url: pr.html_url,
-            author: pr.user?.login || 'unknown',
-            merged_by: fullPR.merged_by?.login || null,
-            merged_at: pr.merged_at,
-            created_at: pr.created_at,
-            repository: repo.full_name,
-            labels: pr.labels.map((l) => l.name),
-            is_security_related: securityRelated,
-            files_changed: filesChanged,
-          });
-        }
-      } catch (error) {
-        console.error(`Error fetching PRs for ${repo.name}:`, error);
       }
+    } catch (error) {
+      console.error(`Error fetching PRs for ${repo.name}:`, error);
     }
 
-    return allPRs;
+    return result;
   }
 
   async getRecentWorkflowRuns(lookbackDays: number): Promise<WorkflowRun[]> {
     const since = new Date();
     since.setDate(since.getDate() - lookbackDays);
 
-    const allRuns: WorkflowRun[] = [];
-
     // Use cached repos if available, otherwise fetch them
     const repos = this.cachedRepos || (await this.getRepositories(false));
+    const runnableRepos = repos.filter((repo) => !repo.archived);
 
-    for (const repo of repos) {
-      try {
-        const { data: runs } = await this.octokit.actions.listWorkflowRunsForRepo({
-          owner: this.org,
-          repo: repo.name.includes('/') ? repo.name.split('/')[1] : repo.name,
-          status: 'completed',
-          per_page: 100,
-        });
+    const runsPerRepo = await mapWithConcurrency(runnableRepos, REPO_CONCURRENCY, (repo) =>
+      this.getCompletedRuns(repo, since)
+    );
 
-        const recentRuns = runs.workflow_runs
-          .filter((run) => new Date(run.created_at) >= since)
-          .map((run) => ({
-            id: run.id,
-            name: run.name || null,
-            head_branch: run.head_branch,
-            head_sha: run.head_sha,
-            status: run.status as 'completed',
-            conclusion: run.conclusion as
-              | 'success'
-              | 'failure'
-              | 'cancelled'
-              | 'skipped'
-              | 'timed_out'
-              | null,
-            created_at: run.created_at,
-            updated_at: run.updated_at,
-            repository: repo.full_name,
-            workflow_id: run.workflow_id,
-            workflow_name: run.name || 'Unknown Workflow',
-            run_number: run.run_number,
-            event: run.event,
-            run_attempt: run.run_attempt || 1,
-          }));
+    return runsPerRepo.flat();
+  }
 
-        allRuns.push(...recentRuns);
-      } catch (error) {
-        console.warn(`Failed to fetch workflow runs for ${repo.name}:`, error);
-      }
+  private async getCompletedRuns(repo: Repository, since: Date): Promise<WorkflowRun[]> {
+    try {
+      const { data: runs } = await this.octokit.actions.listWorkflowRunsForRepo({
+        owner: this.org,
+        repo: repo.name.includes('/') ? repo.name.split('/')[1] : repo.name,
+        status: 'completed',
+        per_page: 100,
+      });
+
+      return runs.workflow_runs
+        .filter((run) => new Date(run.created_at) >= since)
+        .map((run) => ({
+          id: run.id,
+          name: run.name || null,
+          head_branch: run.head_branch,
+          head_sha: run.head_sha,
+          status: run.status as 'completed',
+          conclusion: run.conclusion as
+            | 'success'
+            | 'failure'
+            | 'cancelled'
+            | 'skipped'
+            | 'timed_out'
+            | null,
+          created_at: run.created_at,
+          updated_at: run.updated_at,
+          repository: repo.full_name,
+          workflow_id: run.workflow_id,
+          workflow_name: run.name || 'Unknown Workflow',
+          run_number: run.run_number,
+          event: run.event,
+          run_attempt: run.run_attempt || 1,
+        }));
+    } catch (error) {
+      console.warn(`Failed to fetch workflow runs for ${repo.name}:`, error);
+      return [];
     }
-
-    return allRuns;
   }
 
   async getFailedJobDetails(runId: number, repo: string): Promise<WorkflowJob[]> {

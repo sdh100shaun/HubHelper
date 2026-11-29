@@ -60,6 +60,7 @@ export default {
           title: 'Documentation',
           links: [
             { text: 'Getting Started', url: '/docs/getting-started/' },
+            { text: 'Authentication', url: '/docs/authentication/' },
             { text: 'API Reference', url: '/docs/api-reference/' },
             { text: 'GitHub App Setup', url: '/docs/github-app/' },
             { text: 'Security', url: '/docs/security/' },
@@ -91,6 +92,10 @@ export default {
     },
   },
 
+  // CommonMark line handling, as with Docusaurus: a single newline inside a
+  // paragraph is a space, not a hard break (docmd defaults to breaks: true).
+  markdown: { breaks: false },
+
   minify: true,
   autoTitleFromH1: true,
   copyCode: true,
@@ -100,6 +105,7 @@ export default {
   navigation: [
     { title: 'Introduction', path: '/docs/intro/' },
     { title: 'Getting Started', path: '/docs/getting-started/' },
+    { title: 'Authentication', path: '/docs/authentication/' },
     {
       title: '✨ Features',
       collapsible: true,
@@ -115,6 +121,7 @@ export default {
     },
     { title: 'API Reference', path: '/docs/api-reference/' },
     { title: 'GitHub App Setup', path: '/docs/github-app/' },
+    { title: 'Agentic Workflows', path: '/docs/agentic-workflows/' },
     { title: 'Security', path: '/docs/security/' },
     { title: 'Contributing', path: '/docs/contributing/' },
   ],

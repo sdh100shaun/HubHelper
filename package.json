@@ -12,10 +12,13 @@
   ],
   "files": [
     "dist",
+    "policies/*.yaml",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "prebuild": "npm run clean",
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
@@ -35,7 +38,7 @@
     "test:e2e:chromium": "playwright test --project=chromium",
     "test:e2e:report": "playwright show-report",
     "test:all": "npm test && npm run test:e2e",
-    "prepublishOnly": "npm run lint && npm run build",
+    "prepack": "npm run lint && npm run build",
     "docs:validate": "cd website && npm run validate"
   },
   "keywords": [
@@ -53,18 +56,20 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sdh100shaun/gh-tools.git"
+    "url": "git+https://github.com/sdh100shaun/HubHelper.git"
   },
   "bugs": {
-    "url": "https://github.com/sdh100shaun/gh-tools/issues"
+    "url": "https://github.com/sdh100shaun/HubHelper/issues"
   },
-  "homepage": "https://github.com/sdh100shaun/gh-tools#readme",
+  "homepage": "https://sdh100shaun.github.io/HubHelper/",
   "engines": {
     "node": ">=24.15.0"
   },
   "dependencies": {
     "@github/copilot-sdk": "^1.0.34",
     "@octokit/auth-app": "^8.3.0",
+    "@octokit/plugin-retry": "^8.1.1",
+    "@octokit/plugin-throttling": "^11.0.5",
     "@octokit/rest": "^22.0.1",
     "chalk": "^6.0.1",
     "commander": "^15.1.0",

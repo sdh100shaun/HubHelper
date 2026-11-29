@@ -12,13 +12,13 @@
 
 import type { AnalysisResult, SecurityIssue } from '../types/index.js';
 import type { AIModel } from './copilot-ai-client.js';
-import { CopilotAIClient } from './copilot-ai-client.js';
+import { CopilotAIClient, DEFAULT_AI_MODEL } from './copilot-ai-client.js';
 import { ExplanationCache } from './explanation-cache.js';
 
-const DEFAULT_EXPLAIN_MODEL: AIModel = 'claude-opus-4-7';
+const DEFAULT_EXPLAIN_MODEL: AIModel = DEFAULT_AI_MODEL;
 
 export interface AIExplainerOptions {
-  /** Model used for per-issue explanations and summaries. Defaults to claude-opus-4-7. */
+  /** Model used for per-issue explanations and summaries. Defaults to auto. */
   model?: AIModel;
   /** Custom cache directory (optional; defaults to ~/.hubhelper/cache/explanations). */
   cacheDir?: string;

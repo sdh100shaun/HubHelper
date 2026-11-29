@@ -1,5 +1,6 @@
 import { type AssistantMessageEvent, approveAll, CopilotClient } from '@github/copilot-sdk';
 import type { AnalysisResult, CodeSearchResult, SecurityIssue } from '../types/index.js';
+import { DEFAULT_AI_MODEL } from './copilot-ai-client.js';
 import { SESSION_IDLE_TIMEOUT_SECONDS } from './copilot-client-config.js';
 
 type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
@@ -70,7 +71,7 @@ export class CopilotService {
   private client: CopilotClient | null = null;
   private initPromise: Promise<boolean> | null = null;
 
-  constructor(private readonly model = 'claude-sonnet-4-5') {}
+  constructor(private readonly model = DEFAULT_AI_MODEL) {}
 
   private async init(): Promise<boolean> {
     try {
@@ -285,7 +286,7 @@ ${snippetSection}`;
       'self-merge': (i) =>
         `This PR was merged by ${i.details.author} who was also its author, bypassing code review. ${i.severity === 'high' ? 'This is particularly concerning as it involves security-related changes.' : ''}`,
       'security-pr': (i) =>
-        `This PR contains security-related changes (${i.details.title}). ${i.details.was_self_merged ? 'It was self-merged without external review.' : 'Ensure it was thoroughly reviewed.'}`,
+        `This PR contains security-related changes (${i.details.title}). ${i.details.was_self_merged && i.details.approved_by?.length === 0 ? 'It was self-merged without external review.' : 'Ensure it was thoroughly reviewed.'}`,
       'disabled-actions': (i) =>
         `GitHub Actions is disabled on ${i.details.repo_name}, preventing automated security scanning and CI/CD workflows.`,
       'paused-workflow': (i) =>

@@ -8,11 +8,14 @@ const mockListRepoWorkflows = jest.fn();
 const mockListPulls = jest.fn();
 const mockGetPull = jest.fn();
 const mockListFiles = jest.fn();
+const mockListReviews = jest.fn();
 const mockRequest = jest.fn();
+const mockPaginate = jest.fn(async (method, options) => (await method(options)).data);
 
-jest.mock('@octokit/rest', () => ({
-  Octokit: jest.fn().mockImplementation(() => ({
+jest.mock('@octokit/rest', () => {
+  const Octokit = jest.fn().mockImplementation(() => ({
     request: mockRequest,
+    paginate: mockPaginate,
     repos: {
       listForOrg: mockListForOrg,
       get: mockGetRepo,
@@ -25,9 +28,11 @@ jest.mock('@octokit/rest', () => ({
       list: mockListPulls,
       get: mockGetPull,
       listFiles: mockListFiles,
+      listReviews: mockListReviews,
     },
-  })),
-}));
+  }));
+  return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
+});
 
 describe('GitHubFetcher', () => {
   let fetcher: GitHubFetcher;
@@ -229,6 +234,46 @@ describe('GitHubFetcher', () => {
       const workflows = await fetcher.getWorkflows('nonexistent');
 
       expect(workflows).toEqual([]);
+    });
+  });
+
+  describe('getPullRequestApprovers', () => {
+    it('only returns external approvals submitted by the merge time', async () => {
+      mockListReviews.mockResolvedValue({
+        data: [
+          {
+            state: 'APPROVED',
+            user: { login: 'reviewer', type: 'User' },
+            submitted_at: '2026-01-01T00:00:00Z',
+          },
+          {
+            state: 'APPROVED',
+            user: { login: 'late-reviewer', type: 'User' },
+            submitted_at: '2026-01-03T00:00:00Z',
+          },
+        ],
+      });
+
+      const approvers = await fetcher.getPullRequestApprovers(
+        'test-org/repo1',
+        7,
+        'author',
+        '2026-01-02T00:00:00Z'
+      );
+
+      expect(approvers).toEqual(['reviewer']);
+      expect(mockPaginate).toHaveBeenCalledWith(
+        mockListReviews,
+        expect.objectContaining({ owner: 'test-org', repo: 'repo1', pull_number: 7 })
+      );
+    });
+
+    it('returns unknown when review fetching fails', async () => {
+      mockListReviews.mockRejectedValue(new Error('API error'));
+
+      await expect(
+        fetcher.getPullRequestApprovers('test-org/repo1', 7, 'author', '2026-01-02T00:00:00Z')
+      ).resolves.toBeUndefined();
     });
   });
 
@@ -613,6 +658,155 @@ describe('GitHubFetcher', () => {
       mockRequest.mockRejectedValue(new Error('API rate limit exceeded'));
 
       await expect(fetcher.searchCode('eval(')).rejects.toThrow('API rate limit exceeded');
+    });
+  });
+
+  describe('large organisation optimisations', () => {
+    const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+
+    beforeEach(() => {
+      for (const mock of [mockListForOrg, mockGetRepo, mockListPulls, mockListRepoWorkflows]) {
+        mock.mockReset();
+      }
+      mockGetGithubActionsPermissions.mockReset();
+      mockGetGithubActionsPermissions.mockResolvedValue({ data: { enabled: false } });
+      mockGetRepo.mockResolvedValue({ data: {} });
+      mockListPulls.mockResolvedValue({ data: [] });
+    });
+
+    it('uses security_and_analysis from the org listing and falls back to repos.get', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [
+          {
+            name: 'listed',
+            full_name: 'test-org/listed',
+            private: false,
+            security_and_analysis: { secret_scanning: { status: 'enabled' } },
+          },
+          { name: 'unlisted', full_name: 'test-org/unlisted', private: false },
+        ],
+      });
+      mockGetRepo.mockResolvedValue({
+        data: { security_and_analysis: { dependabot_security_updates: { status: 'enabled' } } },
+      });
+
+      const repos = await fetcher.getRepositories(false);
+
+      expect(repos.map((r) => r.security_enabled)).toEqual([true, true]);
+      expect(mockGetRepo).toHaveBeenCalledTimes(1);
+      expect(mockGetRepo).toHaveBeenCalledWith({ owner: 'test-org', repo: 'unlisted' });
+    });
+
+    it('skips Actions calls for archived repositories', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ name: 'old', full_name: 'test-org/old', private: false, archived: true }],
+      });
+
+      const [repo] = await fetcher.getRepositories();
+
+      expect(repo.archived).toBe(true);
+      expect(repo.actions_enabled).toBe(false);
+      expect(mockGetGithubActionsPermissions).not.toHaveBeenCalled();
+      expect(mockListRepoWorkflows).not.toHaveBeenCalled();
+    });
+
+    it('reuses cached repositories and only lists PRs for repos pushed in the window', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [
+          { name: 'active', full_name: 'test-org/active', private: false, pushed_at: daysAgo(1) },
+          { name: 'stale', full_name: 'test-org/stale', private: false, pushed_at: daysAgo(30) },
+          { name: 'unknown', full_name: 'test-org/unknown', private: false },
+          {
+            name: 'archived',
+            full_name: 'test-org/archived',
+            private: false,
+            archived: true,
+            pushed_at: daysAgo(1),
+          },
+        ],
+      });
+
+      await fetcher.getRepositories();
+      await fetcher.getRecentPullRequests(7);
+
+      expect(mockListForOrg).toHaveBeenCalledTimes(1);
+      const listed = mockListPulls.mock.calls.map((c) => (c[0] as { repo: string }).repo);
+      expect(listed.sort()).toEqual(['active', 'unknown']);
+    });
+
+    it('records external approvers from PR reviews', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ name: 'repo1', full_name: 'test-org/repo1', private: false }],
+      });
+      mockListPulls.mockResolvedValue({
+        data: [
+          {
+            number: 7,
+            title: 'Fix build workflow',
+            html_url: 'https://github.com/test-org/repo1/pull/7',
+            user: { login: 'author' },
+            merged_at: daysAgo(1),
+            created_at: daysAgo(2),
+            labels: [],
+          },
+        ],
+      });
+      mockGetPull.mockResolvedValue({ data: { merged_by: { login: 'author' } } });
+      mockListFiles.mockResolvedValue({ data: [] });
+      mockListReviews.mockResolvedValue({
+        data: [
+          {
+            state: 'APPROVED',
+            user: { login: 'reviewer', type: 'User' },
+            submitted_at: daysAgo(1.5),
+          },
+          { state: 'COMMENTED', user: { login: 'copilot[bot]', type: 'Bot' } },
+        ],
+      });
+
+      await fetcher.getRepositories(false);
+      const [pr] = await fetcher.getRecentPullRequests(7);
+
+      expect(pr.approved_by).toEqual(['reviewer']);
+      expect(mockListReviews).toHaveBeenCalledWith(
+        expect.objectContaining({ repo: 'repo1', pull_number: 7 })
+      );
+      expect(mockPaginate).toHaveBeenCalledWith(
+        mockListReviews,
+        expect.objectContaining({ per_page: 100 })
+      );
+    });
+
+    it('retains PRs and continues scanning when review fetching fails', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ name: 'repo1', full_name: 'test-org/repo1', private: false }],
+      });
+      mockListPulls.mockResolvedValue({
+        data: [1, 2].map((number) => ({
+          number,
+          title: `PR ${number}`,
+          html_url: `https://github.com/test-org/repo1/pull/${number}`,
+          user: { login: 'author' },
+          merged_at: daysAgo(1),
+          created_at: daysAgo(2),
+          labels: [],
+        })),
+      });
+      mockGetPull.mockResolvedValue({ data: { merged_by: { login: 'author' } } });
+      mockListFiles.mockResolvedValue({ data: [] });
+      mockListReviews.mockRejectedValue(new Error('reviews unavailable'));
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await fetcher.getRepositories(false);
+      const pullRequests = await fetcher.getRecentPullRequests(7);
+
+      expect(pullRequests).toHaveLength(2);
+      expect(pullRequests.map((pr) => pr.approved_by)).toEqual([undefined, undefined]);
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Review data unavailable for test-org/repo1#1; approval status is unknown.'
+      );
+      warnSpy.mockRestore();
     });
   });
 });

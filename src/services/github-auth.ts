@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { createAppAuth } from '@octokit/auth-app';
+import { retry } from '@octokit/plugin-retry';
+import { throttling } from '@octokit/plugin-throttling';
 import { Octokit } from '@octokit/rest';
+
+/** Retries allowed after hitting a primary or secondary rate limit. */
+const RATE_LIMIT_RETRIES = 2;
 
 export type AuthMode = 'pat' | 'app';
 
@@ -86,25 +91,57 @@ function loadPrivateKey(config: AppAuthConfig): string {
 }
 
 /**
+ * Throttling options shared by all clients: wait out primary and secondary
+ * rate limits (with a bounded number of retries) instead of failing, which
+ * matters when scanning organisations with hundreds of repositories.
+ */
+function throttleOptions() {
+  const shouldRetry =
+    (kind: string) =>
+    (
+      retryAfter: number,
+      options: { method?: string; url?: string },
+      octokit: { log: { warn: (message: string) => void } },
+      retryCount: number
+    ): boolean => {
+      if (retryCount >= RATE_LIMIT_RETRIES) return false;
+      octokit.log.warn(
+        `GitHub ${kind} rate limit hit for ${options.method} ${options.url}; retrying in ${retryAfter}s`
+      );
+      return true;
+    };
+
+  return {
+    onRateLimit: shouldRetry('primary'),
+    onSecondaryRateLimit: shouldRetry('secondary'),
+  };
+}
+
+/**
  * Create an authenticated Octokit instance for either PAT or GitHub App auth.
  *
  * The returned client handles installation token refresh automatically when
  * using App auth, so callers can use it like any other Octokit instance.
+ * Requests are throttled and transient server errors are retried.
  */
 export function createGitHubClient(config: AuthConfig): Octokit {
+  const ResilientOctokit = Octokit.plugin(throttling, retry);
+  const throttle = throttleOptions();
+
   if (config.mode === 'pat') {
-    return new Octokit({ auth: config.token });
+    return new ResilientOctokit({ auth: config.token, throttle });
   }
 
   const privateKey = loadPrivateKey(config);
 
-  return new Octokit({
+  return new ResilientOctokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
       privateKey,
       installationId: config.installationId,
     },
+    throttle,
   });
 }
 

@@ -1,7 +1,7 @@
 # HubHelper
 
-[![CI](https://github.com/sdh100shaun/gh-tools/workflows/CI/badge.svg)](https://github.com/sdh100shaun/gh-tools/actions/workflows/ci.yml)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen)](https://nodejs.org)
+[![CI](https://github.com/sdh100shaun/HubHelper/workflows/CI/badge.svg)](https://github.com/sdh100shaun/HubHelper/actions/workflows/ci.yml)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D24.0.0-brightgreen)](https://nodejs.org)
 [![npm version](https://img.shields.io/npm/v/@sdh100shaun/hubhelper)](https://www.npmjs.com/package/@sdh100shaun/hubhelper)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -50,7 +50,7 @@ AI-powered policy-driven security analysis tool for GitHub organizations. Uses d
 - Schedule security scans with GitHub Actions
 - GitHub Code Scanning integration via SARIF upload
 - Use GitHub Apps for automated workflows
-- See [GitHub App Setup](https://sdh100shaun.github.io/gh-tools/pages/github-app/) for automated scanning
+- See [GitHub App Setup](https://sdh100shaun.github.io/HubHelper/pages/github-app/) for automated scanning
 
 ## Requirements
 
@@ -85,8 +85,8 @@ hubhelper analyze --org <your-org>
 Clone and install for development:
 
 ```bash
-git clone https://github.com/sdh100shaun/gh-tools.git
-cd gh-tools
+git clone https://github.com/sdh100shaun/HubHelper.git
+cd HubHelper
 npm install
 ```
 
@@ -223,8 +223,8 @@ npx @sdh100shaun/hubhelper analyze --org myorg \
 Use built-in profiles or create your own:
 
 ```bash
-# Use strict profile (higher severity, stricter thresholds)
-npx @sdh100shaun/hubhelper analyze --org myorg --profile policies/strict.yaml
+# Use the built-in strict profile (higher severity, stricter thresholds)
+npx @sdh100shaun/hubhelper analyze --org myorg --profile strict
 
 # Use custom profile
 npx @sdh100shaun/hubhelper analyze --org myorg --profile my-custom-policy.yaml
@@ -255,6 +255,22 @@ export GITHUB_ENTERPRISE=myenterprise
 npx @sdh100shaun/hubhelper copilot usage
 ```
 
+### Weekly Scheduled Analysis (macOS)
+
+`scripts/weekly-analyze.sh` runs `analyze` and saves dated JSON and HTML reports to `reports/weekly/<date>/`. It accepts `GH_TOKEN` or `GITHUB_TOKEN` (falling back to `gh auth token`) and selects Node.js 24 through nvm when available.
+
+```bash
+./scripts/install-weekly-analyze.sh              # launchd job: Sundays 09:00
+launchctl kickstart gui/$(id -u)/com.hubhelper.weekly-analyze   # run now
+./scripts/install-weekly-analyze.sh --uninstall
+```
+
+Customise with `HUBHELPER_ORG`, `HUBHELPER_DAYS` (default `7`), `HUBHELPER_AI` (`true`/`false`), `HUBHELPER_AI_MODEL` (default `auto`) and `HUBHELPER_REPORT_DIR`. Logs are written to `~/Library/Logs/hubhelper-weekly.log`.
+
+### Large Organisations
+
+HubHelper is tuned for organisations with hundreds of repositories: per-repository requests run in parallel, rate limits are waited out and retried, archived repositories skip Actions checks, and pull requests are only fetched for repositories pushed to within the look-back window.
+
 ## Command Reference
 
 ### `analyze`
@@ -265,7 +281,7 @@ Analyze organization activity and detect security issues using policy-driven con
 - `-o, --org <organization>` - GitHub organization name (default: from .env)
 - `-t, --token <token>` - GitHub token (default: from .env)
 - `-d, --days <number>` - Days to look back (default: 30)
-- `--profile <file>` - Policy profile to use (default: policies/default.yaml)
+- `--profile <name|file>` - Policy profile: `default`, `strict` or a YAML path inside the current directory (default: `default`)
 - `--legacy` - Use legacy hardcoded analysis (deprecated)
 - `--json <file>` - Save results as JSON
 - `--html <file>` - Save results as HTML
@@ -280,7 +296,7 @@ Analyze organization activity and detect security issues using policy-driven con
 npm run dev analyze --org myorg --days 90
 
 # Use strict policy profile
-npm run dev analyze --org myorg --profile policies/strict.yaml
+npm run dev analyze --org myorg --profile strict
 
 # Generate SARIF for GitHub Code Scanning
 npm run dev analyze --org myorg --sarif results.sarif
@@ -325,16 +341,34 @@ See the [Copilot Insights guide](https://sdh100shaun.github.io/HubHelper/docs/fe
 
 HubHelper uses YAML-based policy profiles to define security controls:
 
-- `policies/default.yaml` - Balanced security controls (default)
-- `policies/strict.yaml` - Stricter thresholds and elevated severities
+- `default` (`policies/default.yaml`) - Balanced security controls (default)
+- `strict` (`policies/strict.yaml`) - Stricter thresholds and elevated severities
 - `policies/copilot.yaml` - Copilot governance controls (HH-GH-011 to HH-GH-020), used by `copilot report`
 
-Create custom profiles by extending the catalog in `policies/catalog.yaml`.
+Both are bundled with the npm package, so `--profile default` and `--profile strict` work from any directory. If the
+current directory has its own `policies/default.yaml` or `policies/strict.yaml`, that copy is used instead.
+
+Create custom profiles by extending the catalog in `policies/catalog.yaml`. Custom profile paths must be `.yaml`
+or `.yml` files inside the current directory.
+
+## Run Weekly with GitHub Agentic Workflows
+
+HubHelper ships a [GitHub Agentic Workflow](https://github.github.com/gh-aw/) that runs a weekly policy scan of your
+organisation, then has a Copilot agent triage the results into a digest discussion and issues for new high-severity
+findings. Install it into a **private** security repository:
+
+```bash
+gh extension install github/gh-aw
+gh aw add sdh100shaun/HubHelper/gh-aw
+```
+
+See the [Agentic Workflows guide](https://sdh100shaun.github.io/HubHelper/docs/agentic-workflows/) for the GitHub
+App, secrets and customisation.
 
 ## Security Issues Detected
 
 ### 🔀 Self-Merges
-Pull requests where the author merged their own changes without external review.
+Pull requests where the author merged their own changes without an approving review from someone else. A PR counts as externally approved when another (non-bot) user's latest review is an approval; comments alone don't count, and a later change request or dismissal cancels the approval. Set `ignore_externally_approved: false` on HH-GH-001 to report every self-merge regardless of approvals.
 
 **Severity:** Medium to High (High if security-related)
 
@@ -344,7 +378,7 @@ Pull requests containing security-related changes.
 **Severity:** Low to Critical (based on keywords and labels)
 
 ### ⚙️ Disabled Actions
-Repositories with GitHub Actions disabled, missing automated security scanning.
+Repositories with GitHub Actions disabled, missing automated security scanning. Archived repositories are excluded.
 
 **Severity:** Medium
 
@@ -359,7 +393,7 @@ Workflows that have been manually disabled by a user.
 **Severity:** Low
 
 ### ⚠️ Unreviewed Security PRs
-Security-related pull requests merged without external review.
+Security-related pull requests merged by their author without an approving review from someone else.
 
 **Severity:** Critical
 

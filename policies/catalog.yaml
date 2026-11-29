@@ -38,6 +38,10 @@ controls:
           - medium
           - high
           - critical
+      - id: ignore_externally_approved
+        label: Skip self-merges approved by someone other than the author
+        type: boolean
+        default: true
     default-severity: medium
     mappings:
       NIST-800-53:
@@ -52,8 +56,9 @@ controls:
   - id: HH-GH-002
     statement: >
       Security-related pull requests MUST be reviewed by a security-knowledgeable
-      team member before merging. Self-merging security changes is a critical
-      security risk that can introduce vulnerabilities.
+      team member before merging. Self-merging security changes without an
+      approving review from someone else is a critical security risk that can
+      introduce vulnerabilities.
     family: Security Review
     evaluator:
       kind: github.pull-request

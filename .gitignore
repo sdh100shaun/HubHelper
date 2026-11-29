@@ -6,8 +6,10 @@ dist/
 coverage/
 .vscode/
 .idea/
-_site/
 .gh-lists/
 .claude/
 playwright-report/
 test-results/
+
+# Weekly HubHelper reports (scripts/weekly-analyze.sh)
+reports/weekly/

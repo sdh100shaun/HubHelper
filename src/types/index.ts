@@ -11,6 +11,8 @@ export interface PullRequest {
   labels: string[];
   is_security_related: boolean;
   files_changed: string[];
+  /** Non-author, non-bot users whose latest review approved the PR (undefined if not fetched). */
+  approved_by?: string[];
 }
 
 export interface Workflow {
@@ -34,6 +36,10 @@ export interface Repository {
   workflows?: Workflow[];
   open_issues_count?: number;
   updated_at?: string;
+  /** Archived repositories are read-only: no Actions, workflow runs or new PRs. */
+  archived?: boolean;
+  /** Last push to any branch; merging a PR always updates this. */
+  pushed_at?: string;
 }
 
 export interface SecurityIssueDetails {
@@ -44,6 +50,7 @@ export interface SecurityIssueDetails {
   merged_by?: string | null;
   merged_at?: string | null;
   was_self_merged?: boolean;
+  approved_by?: string[];
   labels?: string[];
   files_changed?: string[];
   repo_name?: string;

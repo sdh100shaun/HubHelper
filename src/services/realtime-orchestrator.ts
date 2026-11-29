@@ -157,7 +157,7 @@ export class RealtimeOrchestrator {
   private async processEvent(event: GitHubEvent): Promise<void> {
     this.eventsProcessed++;
 
-    const artifact = this.mapEvent(event);
+    const artifact = await this.mapEvent(event);
     if (!artifact) {
       if (this.config.showCompliant) {
         const result: StreamEventResult = {
@@ -218,12 +218,24 @@ export class RealtimeOrchestrator {
     }
   }
 
-  private mapEvent(event: GitHubEvent): PullRequest | WorkflowRun | null {
+  private async mapEvent(event: GitHubEvent): Promise<PullRequest | WorkflowRun | null> {
     if (event.type === 'PullRequestEvent') {
       const payload = event.payload as GitHubPullRequestEventPayload;
       if (payload.action !== 'closed') return null;
       const pr = payload.pull_request;
       if (!pr.merged && !pr.merged_at) return null;
+
+      const approvedBy = await this.ghFetcher.getPullRequestApprovers(
+        event.repo.name,
+        pr.number,
+        pr.user.login,
+        pr.merged_at
+      );
+      if (approvedBy === undefined) {
+        this.reporter.printInlineError(
+          `Review data unavailable for ${event.repo.name}#${pr.number}; approval status is unknown.`
+        );
+      }
 
       return {
         number: pr.number,
@@ -243,6 +255,7 @@ export class RealtimeOrchestrator {
           []
         ),
         files_changed: [],
+        approved_by: approvedBy,
       };
     }
 

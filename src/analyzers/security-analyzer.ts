@@ -5,13 +5,14 @@ import type {
   SecurityIssue,
   WorkflowRun,
 } from '../types/index.js';
+import { hasConfirmedNoExternalApproval, isSelfMerged } from '../utils/security-utils.js';
 
 export class SecurityAnalyzer {
   analyzeSelfMerges(pullRequests: PullRequest[]): SecurityIssue[] {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (pr.author === pr.merged_by && pr.merged_by !== null) {
+      if (isSelfMerged(pr) && hasConfirmedNoExternalApproval(pr)) {
         issues.push({
           type: 'self-merge',
           severity: pr.is_security_related ? 'high' : 'medium',
@@ -24,6 +25,7 @@ export class SecurityAnalyzer {
             author: pr.author,
             merged_at: pr.merged_at ?? undefined,
             is_security_related: pr.is_security_related,
+            approved_by: pr.approved_by,
           },
           detected_at: new Date().toISOString(),
         });
@@ -39,7 +41,7 @@ export class SecurityAnalyzer {
     for (const pr of pullRequests) {
       if (pr.is_security_related) {
         // Check if the PR was reviewed by someone other than the author
-        const wasSelfMerged = pr.author === pr.merged_by;
+        const wasSelfMerged = isSelfMerged(pr);
 
         // Determine severity based on keywords in title
         let severity: 'low' | 'medium' | 'high' | 'critical' = 'medium';
@@ -66,6 +68,7 @@ export class SecurityAnalyzer {
             merged_by: pr.merged_by ?? undefined,
             merged_at: pr.merged_at ?? undefined,
             was_self_merged: wasSelfMerged,
+            approved_by: pr.approved_by,
             labels: pr.labels,
             files_changed: pr.files_changed.slice(0, 10), // Limit to first 10 files
           },
@@ -81,7 +84,7 @@ export class SecurityAnalyzer {
     const issues: SecurityIssue[] = [];
 
     for (const repo of repositories) {
-      if (!repo.actions_enabled) {
+      if (!repo.actions_enabled && !repo.archived) {
         issues.push({
           type: 'disabled-actions',
           severity: 'medium',
@@ -105,7 +108,7 @@ export class SecurityAnalyzer {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (pr.is_security_related && pr.author === pr.merged_by) {
+      if (pr.is_security_related && isSelfMerged(pr) && hasConfirmedNoExternalApproval(pr)) {
         issues.push({
           type: 'unreviewed-security-pr',
           severity: 'critical',
@@ -117,6 +120,7 @@ export class SecurityAnalyzer {
             url: pr.url,
             author: pr.author,
             merged_at: pr.merged_at ?? undefined,
+            approved_by: pr.approved_by,
             files_changed: pr.files_changed.slice(0, 10),
           },
           detected_at: new Date().toISOString(),

@@ -10,6 +10,7 @@
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
 import type { PullRequest, SecurityIssue } from '../types/index.js';
+import { isSelfMerged } from '../utils/security-utils.js';
 import { BaseEvaluator } from './base-evaluator.js';
 
 interface SeverityKeywordMap {
@@ -79,7 +80,8 @@ export class SecurityPRClassifier extends BaseEvaluator {
         author: classified.pr.author,
         merged_by: classified.pr.merged_by,
         merged_at: classified.pr.merged_at,
-        was_self_merged: classified.pr.author === classified.pr.merged_by,
+        was_self_merged: isSelfMerged(classified.pr),
+        approved_by: classified.pr.approved_by,
         labels: classified.pr.labels,
         files_changed: classified.pr.files_changed.slice(0, fileLimit),
         matched_keywords: classified.matchedKeywords,
