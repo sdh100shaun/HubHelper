@@ -10,7 +10,7 @@ import type {
   WorkflowRun,
 } from '../types/index.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
-import { isSecurityRelated } from '../utils/security-utils.js';
+import { getExternalApprovers, isSecurityRelated } from '../utils/security-utils.js';
 import { type AuthConfig, createGitHubClient } from './github-auth.js';
 
 /** Per-repository API requests kept in flight at once. */
@@ -198,8 +198,8 @@ export class GitHubFetcher {
         const mergedDate = new Date(pr.merged_at);
         if (mergedDate < since) continue;
 
-        // Files and full details (for merged_by) are independent requests
-        const [{ data: files }, { data: fullPR }] = await Promise.all([
+        // Files, full details (for merged_by) and reviews are independent requests
+        const [{ data: files }, { data: fullPR }, reviews] = await Promise.all([
           this.octokit.pulls.listFiles({
             owner: this.org,
             repo: repo.name,
@@ -209,6 +209,12 @@ export class GitHubFetcher {
             owner: this.org,
             repo: repo.name,
             pull_number: pr.number,
+          }),
+          this.octokit.paginate(this.octokit.pulls.listReviews, {
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+            per_page: 100,
           }),
         ]);
 
@@ -220,11 +226,13 @@ export class GitHubFetcher {
           filesChanged
         );
 
+        const author = pr.user?.login || 'unknown';
+
         result.push({
           number: pr.number,
           title: pr.title,
           url: pr.html_url,
-          author: pr.user?.login || 'unknown',
+          author,
           merged_by: fullPR.merged_by?.login || null,
           merged_at: pr.merged_at,
           created_at: pr.created_at,
@@ -232,6 +240,7 @@ export class GitHubFetcher {
           labels: pr.labels.map((l) => l.name),
           is_security_related: securityRelated,
           files_changed: filesChanged,
+          approved_by: getExternalApprovers(reviews, author),
         });
       }
     } catch (error) {

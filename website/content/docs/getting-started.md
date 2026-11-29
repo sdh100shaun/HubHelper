@@ -298,7 +298,7 @@ The terminal output includes:
 
 ### Issue Types
 
-**Self-Merges**: Pull requests where the author merged their own code without external review.
+**Self-Merges**: Pull requests where the author merged their own code without an approving review from someone else.
 
 **Security PRs**: Pull requests containing security-related changes (detected by keywords and labels).
 

@@ -12,10 +12,13 @@
   ],
   "files": [
     "dist",
+    "policies/*.yaml",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
+    "clean": "rm -rf dist",
+    "prebuild": "npm run clean",
     "build": "tsc",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
@@ -35,7 +38,7 @@
     "test:e2e:chromium": "playwright test --project=chromium",
     "test:e2e:report": "playwright show-report",
     "test:all": "npm test && npm run test:e2e",
-    "prepublishOnly": "npm run lint && npm run build",
+    "prepack": "npm run lint && npm run build",
     "docs:validate": "cd website && npm run validate"
   },
   "keywords": [
@@ -53,12 +56,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sdh100shaun/gh-tools.git"
+    "url": "git+https://github.com/sdh100shaun/HubHelper.git"
   },
   "bugs": {
-    "url": "https://github.com/sdh100shaun/gh-tools/issues"
+    "url": "https://github.com/sdh100shaun/HubHelper/issues"
   },
-  "homepage": "https://github.com/sdh100shaun/gh-tools#readme",
+  "homepage": "https://github.com/sdh100shaun/HubHelper#readme",
   "engines": {
     "node": ">=24.0.0"
   },

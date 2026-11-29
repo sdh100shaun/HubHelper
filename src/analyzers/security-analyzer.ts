@@ -5,13 +5,14 @@ import type {
   SecurityIssue,
   WorkflowRun,
 } from '../types/index.js';
+import { hasExternalApproval, isSelfMerged } from '../utils/security-utils.js';
 
 export class SecurityAnalyzer {
   analyzeSelfMerges(pullRequests: PullRequest[]): SecurityIssue[] {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (pr.author === pr.merged_by && pr.merged_by !== null) {
+      if (isSelfMerged(pr) && !hasExternalApproval(pr)) {
         issues.push({
           type: 'self-merge',
           severity: pr.is_security_related ? 'high' : 'medium',
@@ -39,7 +40,7 @@ export class SecurityAnalyzer {
     for (const pr of pullRequests) {
       if (pr.is_security_related) {
         // Check if the PR was reviewed by someone other than the author
-        const wasSelfMerged = pr.author === pr.merged_by;
+        const wasSelfMerged = isSelfMerged(pr);
 
         // Determine severity based on keywords in title
         let severity: 'low' | 'medium' | 'high' | 'critical' = 'medium';
@@ -105,7 +106,7 @@ export class SecurityAnalyzer {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (pr.is_security_related && pr.author === pr.merged_by) {
+      if (pr.is_security_related && isSelfMerged(pr) && !hasExternalApproval(pr)) {
         issues.push({
           type: 'unreviewed-security-pr',
           severity: 'critical',

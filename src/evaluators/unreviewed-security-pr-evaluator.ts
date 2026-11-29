@@ -1,7 +1,8 @@
 /**
  * Unreviewed Security PR Evaluator (HH-GH-002)
  *
- * Detects security-related PRs that were merged without external review (self-merged).
+ * Detects security-related PRs that were merged by their author without an
+ * approving review from anyone else.
  * This is a critical security risk.
  *
  * @module evaluators/unreviewed-security-pr-evaluator
@@ -10,6 +11,7 @@
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
 import type { SecurityIssue } from '../types/index.js';
+import { hasExternalApproval, isSelfMerged, pullRequestKey } from '../utils/security-utils.js';
 import { BaseEvaluator } from './base-evaluator.js';
 
 /**
@@ -32,30 +34,18 @@ export class UnreviewedSecurityPREvaluator extends BaseEvaluator {
 
     // Get classifier results
     const classifierResults = context.classifierResults?.get('HH-GH-003');
-    const securityPRs = new Set<number>();
-
-    // Build set of security PR numbers from classifier
-    if (classifierResults && Array.isArray(classifierResults)) {
-      for (const issue of classifierResults) {
-        if (
-          typeof issue === 'object' &&
-          issue !== null &&
-          'details' in issue &&
-          typeof issue.details === 'object' &&
-          issue.details !== null &&
-          'pr_number' in issue.details
-        ) {
-          securityPRs.add(issue.details.pr_number as number);
-        }
-      }
-    }
+    const securityPRs = this.collectSecurityPRKeys(classifierResults);
 
     // Detect unreviewed security PRs
     const issues: SecurityIssue[] = [];
 
     for (const pr of context.pullRequests) {
-      // Must be security-related AND self-merged
-      if (securityPRs.has(pr.number) && pr.author === pr.merged_by && pr.merged_by !== null) {
+      // Must be security-related, self-merged AND not approved by anyone else
+      if (
+        securityPRs.has(pullRequestKey(pr.repository, pr.number)) &&
+        isSelfMerged(pr) &&
+        !hasExternalApproval(pr)
+      ) {
         issues.push({
           type: 'unreviewed-security-pr',
           severity,

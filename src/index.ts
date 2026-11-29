@@ -28,6 +28,7 @@ import {
   validateGitHubToken,
   validateOrganizationName,
 } from './utils/input-validator.js';
+import { DEFAULT_PROFILE_PATH } from './utils/package-paths.js';
 import { validateFilePath } from './utils/path-validator.js';
 
 // Load environment variables
@@ -90,7 +91,7 @@ program
   .option('-o, --org <organization>', 'GitHub organization name')
   .option('-t, --token <token>', 'GitHub personal access token')
   .option('-d, --days <number>', 'Number of days to look back', '30')
-  .option('--profile <file>', 'Policy profile to use (default: policies/default.yaml)')
+  .option('--profile <file>', 'Policy profile to use (defaults to bundled policies/default.yaml)')
   .option('--legacy', 'Use legacy hardcoded analysis (deprecated)')
   .option('--json <file>', 'Save results as JSON to file')
   .option('--html <file>', 'Save results as HTML to file')
@@ -169,7 +170,7 @@ program
         spinner.succeed('Analysis complete (legacy mode)');
       } else {
         // Policy-driven analysis (default)
-        const profilePath = options.profile || 'policies/default.yaml';
+        const profilePath = options.profile || DEFAULT_PROFILE_PATH;
 
         spinner.start(`Loading policy: ${profilePath}...`);
         const policyEngine = new PolicyEngine();
@@ -948,7 +949,10 @@ program
   .option('-t, --token <token>', 'GitHub personal access token')
   .option('-i, --interval <seconds>', 'Poll interval in seconds (10–300)', '30')
   .option('--min-severity <level>', 'Minimum severity to flag (low|medium|high|critical)', 'medium')
-  .option('--profile <file>', 'Policy profile YAML path', 'policies/default.yaml')
+  .option(
+    '--profile <file>',
+    'Policy profile YAML path (defaults to bundled policies/default.yaml)'
+  )
   .option('--show-compliant', 'Also print events that pass all policy checks')
   .option('-v, --verbose', 'Enable verbose logging')
   .action(async (options) => {
@@ -988,16 +992,18 @@ program
         process.exit(1);
       }
 
-      const profilePathResult = (() => {
-        try {
-          return validateFilePath(options.profile as string, {
-            allowedExtensions: ['.yaml', '.yml'],
-            createDirIfMissing: false,
-          });
-        } catch {
-          return null;
-        }
-      })();
+      const profilePathResult = options.profile
+        ? (() => {
+            try {
+              return validateFilePath(options.profile as string, {
+                allowedExtensions: ['.yaml', '.yml'],
+                createDirIfMissing: false,
+              });
+            } catch {
+              return null;
+            }
+          })()
+        : DEFAULT_PROFILE_PATH;
       if (!profilePathResult) {
         consoleReporter.printError(
           new Error(
