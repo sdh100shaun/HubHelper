@@ -228,7 +228,20 @@ export class GitHubFetcher {
         const mergedDate = new Date(pr.merged_at);
         if (mergedDate < since) continue;
 
-        // Files, full details (for merged_by) and reviews are independent requests
+        // Files and full details are required; review data may be unavailable.
+        const reviewsPromise = this.octokit
+          .paginate(this.octokit.pulls.listReviews, {
+            owner: this.org,
+            repo: repo.name,
+            pull_number: pr.number,
+            per_page: 100,
+          })
+          .catch(() => {
+            console.warn(
+              `Review data unavailable for ${repo.full_name}#${pr.number}; approval status is unknown.`
+            );
+            return undefined;
+          });
         const [{ data: files }, { data: fullPR }, reviews] = await Promise.all([
           this.octokit.pulls.listFiles({
             owner: this.org,
@@ -240,12 +253,7 @@ export class GitHubFetcher {
             repo: repo.name,
             pull_number: pr.number,
           }),
-          this.octokit.paginate(this.octokit.pulls.listReviews, {
-            owner: this.org,
-            repo: repo.name,
-            pull_number: pr.number,
-            per_page: 100,
-          }),
+          reviewsPromise,
         ]);
 
         const filesChanged = files.map((f) => f.filename);
@@ -270,14 +278,16 @@ export class GitHubFetcher {
           labels: pr.labels.map((l) => l.name),
           is_security_related: securityRelated,
           files_changed: filesChanged,
-          approved_by: getExternalApprovers(
-            reviews.filter(
-              (review) =>
-                review.submitted_at != null &&
-                new Date(review.submitted_at).getTime() <= mergedDate.getTime()
-            ),
-            author
-          ),
+          approved_by: reviews
+            ? getExternalApprovers(
+                reviews.filter(
+                  (review) =>
+                    review.submitted_at != null &&
+                    new Date(review.submitted_at).getTime() <= mergedDate.getTime()
+                ),
+                author
+              )
+            : undefined,
         });
       }
     } catch (error) {

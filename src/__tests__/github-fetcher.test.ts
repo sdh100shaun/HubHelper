@@ -776,5 +776,37 @@ describe('GitHubFetcher', () => {
         expect.objectContaining({ per_page: 100 })
       );
     });
+
+    it('retains PRs and continues scanning when review fetching fails', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ name: 'repo1', full_name: 'test-org/repo1', private: false }],
+      });
+      mockListPulls.mockResolvedValue({
+        data: [1, 2].map((number) => ({
+          number,
+          title: `PR ${number}`,
+          html_url: `https://github.com/test-org/repo1/pull/${number}`,
+          user: { login: 'author' },
+          merged_at: daysAgo(1),
+          created_at: daysAgo(2),
+          labels: [],
+        })),
+      });
+      mockGetPull.mockResolvedValue({ data: { merged_by: { login: 'author' } } });
+      mockListFiles.mockResolvedValue({ data: [] });
+      mockListReviews.mockRejectedValue(new Error('reviews unavailable'));
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await fetcher.getRepositories(false);
+      const pullRequests = await fetcher.getRecentPullRequests(7);
+
+      expect(pullRequests).toHaveLength(2);
+      expect(pullRequests.map((pr) => pr.approved_by)).toEqual([undefined, undefined]);
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Review data unavailable for test-org/repo1#1; approval status is unknown.'
+      );
+      warnSpy.mockRestore();
+    });
   });
 });
