@@ -59,6 +59,28 @@ describe('self-merge approval handling', () => {
     expect((result.issues[0] as SecurityIssue).details.approved_by).toEqual(['bob']);
   });
 
+  it('does not treat unavailable approval data as confirmed no approval', async () => {
+    const unknownApproval = pr({ approved_by: undefined });
+    const result = await new SelfMergeEvaluator().evaluate(
+      context([unknownApproval]),
+      {},
+      'medium'
+    );
+
+    expect(result.issues).toHaveLength(0);
+  });
+
+  it('preserves unknown approval status when the exemption is disabled', async () => {
+    const unknownApproval = pr({ approved_by: undefined });
+    const result = await new SelfMergeEvaluator().evaluate(
+      context([unknownApproval]),
+      { ignore_externally_approved: false },
+      'medium'
+    );
+
+    expect((result.issues[0] as SecurityIssue).details.approved_by).toBeUndefined();
+  });
+
   it('does not report approved security PRs as unreviewed', async () => {
     const classified = [securityPR('org/repo-a', 1), securityPR('org/repo-a', 2)];
     const result = await new UnreviewedSecurityPREvaluator().evaluate(
@@ -68,6 +90,16 @@ describe('self-merge approval handling', () => {
     );
 
     expect(prNumbers(result.issues)).toEqual([2]);
+  });
+
+  it('does not report unknown approval status as an unreviewed security PR', async () => {
+    const result = await new UnreviewedSecurityPREvaluator().evaluate(
+      context([pr({ approved_by: undefined })]),
+      {},
+      'critical'
+    );
+
+    expect(result.issues).toHaveLength(0);
   });
 
   it('matches classifier results by repository as well as PR number', async () => {

@@ -42,6 +42,7 @@ export function isSecurityRelated(
 export interface PullRequestReview {
   state: string;
   user?: { login?: string; type?: string } | null;
+  submitted_at?: string | null;
 }
 
 const BINDING_REVIEW_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
@@ -73,6 +74,11 @@ export function isSelfMerged(pr: { author: string; merged_by: string | null }): 
 /** True when someone other than the author approved the PR. */
 export function hasExternalApproval(pr: { approved_by?: string[] }): boolean {
   return (pr.approved_by?.length ?? 0) > 0;
+}
+
+/** True only when review data is available and confirms no external approval. */
+export function hasConfirmedNoExternalApproval(pr: { approved_by?: string[] }): boolean {
+  return pr.approved_by !== undefined && pr.approved_by.length === 0;
 }
 
 /** Key that identifies a PR across repositories (PR numbers are only unique per repo). */

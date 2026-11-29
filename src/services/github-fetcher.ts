@@ -179,6 +179,36 @@ export class GitHubFetcher {
     return prsPerRepo.flat();
   }
 
+  async getPullRequestApprovers(
+    repository: string,
+    pullNumber: number,
+    author: string,
+    mergedAt: string | null
+  ): Promise<string[] | undefined> {
+    const mergedTimestamp = mergedAt ? Date.parse(mergedAt) : Number.NaN;
+    const repoName = repository.split('/').pop();
+    if (!repoName || !Number.isFinite(mergedTimestamp)) return undefined;
+
+    try {
+      const reviews = await this.octokit.paginate(this.octokit.pulls.listReviews, {
+        owner: this.org,
+        repo: repoName,
+        pull_number: pullNumber,
+        per_page: 100,
+      });
+
+      return getExternalApprovers(
+        reviews.filter(
+          (review) =>
+            review.submitted_at != null && Date.parse(review.submitted_at) <= mergedTimestamp
+        ),
+        author
+      );
+    } catch {
+      return undefined;
+    }
+  }
+
   private async getMergedPullRequests(repo: Repository, since: Date): Promise<PullRequest[]> {
     const result: PullRequest[] = [];
 

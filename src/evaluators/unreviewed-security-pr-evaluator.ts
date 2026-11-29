@@ -11,7 +11,11 @@
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
 import type { SecurityIssue } from '../types/index.js';
-import { hasExternalApproval, isSelfMerged, pullRequestKey } from '../utils/security-utils.js';
+import {
+  hasConfirmedNoExternalApproval,
+  isSelfMerged,
+  pullRequestKey,
+} from '../utils/security-utils.js';
 import { BaseEvaluator } from './base-evaluator.js';
 
 /**
@@ -44,7 +48,7 @@ export class UnreviewedSecurityPREvaluator extends BaseEvaluator {
       if (
         securityPRs.has(pullRequestKey(pr.repository, pr.number)) &&
         isSelfMerged(pr) &&
-        !hasExternalApproval(pr)
+        hasConfirmedNoExternalApproval(pr)
       ) {
         issues.push({
           type: 'unreviewed-security-pr',

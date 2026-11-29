@@ -12,7 +12,11 @@
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
 import type { SecurityIssue } from '../types/index.js';
-import { hasExternalApproval, isSelfMerged, pullRequestKey } from '../utils/security-utils.js';
+import {
+  hasConfirmedNoExternalApproval,
+  isSelfMerged,
+  pullRequestKey,
+} from '../utils/security-utils.js';
 import { BaseEvaluator } from './base-evaluator.js';
 
 /**
@@ -47,7 +51,7 @@ export class SelfMergeEvaluator extends BaseEvaluator {
 
     for (const pr of context.pullRequests) {
       if (!isSelfMerged(pr)) continue;
-      if (ignoreApproved && hasExternalApproval(pr)) continue;
+      if (ignoreApproved && !hasConfirmedNoExternalApproval(pr)) continue;
 
       const isSecurityRelated = securityPRs.has(pullRequestKey(pr.repository, pr.number));
       const issueSeverity = isSecurityRelated ? severityIfSecurity : severityDefault;
@@ -70,7 +74,7 @@ export class SelfMergeEvaluator extends BaseEvaluator {
           labels: pr.labels,
           files_changed: pr.files_changed,
           is_security_related: isSecurityRelated,
-          approved_by: pr.approved_by ?? [],
+          approved_by: pr.approved_by,
         },
         detected_at: new Date().toISOString(),
       });

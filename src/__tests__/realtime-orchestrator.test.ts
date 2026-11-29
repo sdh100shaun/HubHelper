@@ -119,6 +119,9 @@ describe('RealtimeOrchestrator', () => {
 
     mockGhFetcher = {
       getRepositories: jest.fn<() => Promise<[]>>().mockResolvedValue([]),
+      getPullRequestApprovers: jest
+        .fn<() => Promise<string[] | undefined>>()
+        .mockResolvedValue(undefined),
     };
     (GitHubFetcher as AnyMock).mockImplementation(() => mockGhFetcher);
 
@@ -215,6 +218,50 @@ describe('RealtimeOrchestrator', () => {
   });
 
   describe('tick — event processing', () => {
+    it('fetches approval data before evaluating a merged PR event', async () => {
+      mockGhFetcher.getPullRequestApprovers.mockResolvedValueOnce(['reviewer']);
+      mockEventsFetcher.fetchNewEvents
+        .mockResolvedValueOnce([])
+        .mockImplementationOnce(async () => {
+          await orchestrator.stop();
+          return [makePREvent()];
+        });
+
+      await orchestrator.start();
+
+      expect(mockGhFetcher.getPullRequestApprovers).toHaveBeenCalledWith(
+        'org/repo',
+        1,
+        'author',
+        expect.any(String)
+      );
+      expect(mockEngine.evaluate).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.arrayContaining([expect.objectContaining({ approved_by: ['reviewer'] })]),
+        expect.any(Array)
+      );
+    });
+
+    it('surfaces unavailable approval data and retains its unknown status', async () => {
+      mockEventsFetcher.fetchNewEvents
+        .mockResolvedValueOnce([])
+        .mockImplementationOnce(async () => {
+          await orchestrator.stop();
+          return [makePREvent()];
+        });
+
+      await orchestrator.start();
+
+      expect(mockReporter.printInlineError).toHaveBeenCalledWith(
+        'Review data unavailable for org/repo#1; approval status is unknown.'
+      );
+      expect(mockEngine.evaluate).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.arrayContaining([expect.objectContaining({ approved_by: undefined })]),
+        expect.any(Array)
+      );
+    });
+
     it('calls policyEngine.evaluate when a PR event arrives', async () => {
       mockEventsFetcher.fetchNewEvents
         .mockResolvedValueOnce([]) // initial seed fetch

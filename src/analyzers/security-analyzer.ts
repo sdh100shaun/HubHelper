@@ -5,14 +5,14 @@ import type {
   SecurityIssue,
   WorkflowRun,
 } from '../types/index.js';
-import { hasExternalApproval, isSelfMerged } from '../utils/security-utils.js';
+import { hasConfirmedNoExternalApproval, isSelfMerged } from '../utils/security-utils.js';
 
 export class SecurityAnalyzer {
   analyzeSelfMerges(pullRequests: PullRequest[]): SecurityIssue[] {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (isSelfMerged(pr) && !hasExternalApproval(pr)) {
+      if (isSelfMerged(pr) && hasConfirmedNoExternalApproval(pr)) {
         issues.push({
           type: 'self-merge',
           severity: pr.is_security_related ? 'high' : 'medium',
@@ -25,6 +25,7 @@ export class SecurityAnalyzer {
             author: pr.author,
             merged_at: pr.merged_at ?? undefined,
             is_security_related: pr.is_security_related,
+            approved_by: pr.approved_by,
           },
           detected_at: new Date().toISOString(),
         });
@@ -107,7 +108,7 @@ export class SecurityAnalyzer {
     const issues: SecurityIssue[] = [];
 
     for (const pr of pullRequests) {
-      if (pr.is_security_related && isSelfMerged(pr) && !hasExternalApproval(pr)) {
+      if (pr.is_security_related && isSelfMerged(pr) && hasConfirmedNoExternalApproval(pr)) {
         issues.push({
           type: 'unreviewed-security-pr',
           severity: 'critical',
@@ -119,6 +120,7 @@ export class SecurityAnalyzer {
             url: pr.url,
             author: pr.author,
             merged_at: pr.merged_at ?? undefined,
+            approved_by: pr.approved_by,
             files_changed: pr.files_changed.slice(0, 10),
           },
           detected_at: new Date().toISOString(),

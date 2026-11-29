@@ -237,6 +237,46 @@ describe('GitHubFetcher', () => {
     });
   });
 
+  describe('getPullRequestApprovers', () => {
+    it('only returns external approvals submitted by the merge time', async () => {
+      mockListReviews.mockResolvedValue({
+        data: [
+          {
+            state: 'APPROVED',
+            user: { login: 'reviewer', type: 'User' },
+            submitted_at: '2026-01-01T00:00:00Z',
+          },
+          {
+            state: 'APPROVED',
+            user: { login: 'late-reviewer', type: 'User' },
+            submitted_at: '2026-01-03T00:00:00Z',
+          },
+        ],
+      });
+
+      const approvers = await fetcher.getPullRequestApprovers(
+        'test-org/repo1',
+        7,
+        'author',
+        '2026-01-02T00:00:00Z'
+      );
+
+      expect(approvers).toEqual(['reviewer']);
+      expect(mockPaginate).toHaveBeenCalledWith(
+        mockListReviews,
+        expect.objectContaining({ owner: 'test-org', repo: 'repo1', pull_number: 7 })
+      );
+    });
+
+    it('returns unknown when review fetching fails', async () => {
+      mockListReviews.mockRejectedValue(new Error('API error'));
+
+      await expect(
+        fetcher.getPullRequestApprovers('test-org/repo1', 7, 'author', '2026-01-02T00:00:00Z')
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('getRecentPullRequests', () => {
     // TODO: Fix complex integration test - needs proper date mocking and complete workflow mock chain
     it.skip('should fetch recent merged pull requests', async () => {
