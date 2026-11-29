@@ -240,7 +240,14 @@ export class GitHubFetcher {
           labels: pr.labels.map((l) => l.name),
           is_security_related: securityRelated,
           files_changed: filesChanged,
-          approved_by: getExternalApprovers(reviews, author),
+          approved_by: getExternalApprovers(
+            reviews.filter(
+              (review) =>
+                review.submitted_at != null &&
+                new Date(review.submitted_at).getTime() <= mergedDate.getTime()
+            ),
+            author
+          ),
         });
       }
     } catch (error) {
