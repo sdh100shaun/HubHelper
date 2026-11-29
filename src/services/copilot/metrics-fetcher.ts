@@ -43,7 +43,18 @@ export class CopilotMetricsFetcher {
         return { status: 'suppressed', records: [], invalidRows: 0 };
       }
       const parsed = ReportLinksSchema.safeParse(response.data);
-      links = parsed.success ? parsed.data.download_links : [];
+      if (!parsed.success) {
+        // A malformed response is a transient server/API problem, not an
+        // intentional five-user suppression. Returning `suppressed` would make
+        // `missingDays()` skip it forever, hiding a real data gap.
+        return {
+          status: 'error',
+          records: [],
+          invalidRows: 0,
+          error: `download-link response failed schema validation: ${parsed.error.issues[0]?.message ?? 'invalid shape'}`,
+        };
+      }
+      links = parsed.data.download_links;
     } catch (error) {
       const status = statusOf(error);
       if (status === 401 || status === 403) throw error;
@@ -67,6 +78,17 @@ export class CopilotMetricsFetcher {
       }
     } catch (error) {
       return { status: 'error', records: [], invalidRows, error: safeMessage(error) };
+    }
+    if (records.length === 0 && invalidRows > 0) {
+      // Every row failed to parse (e.g. the signed URL returned an HTML error
+      // page). Marking this as `ok` would hide zero-usage days, so surface it
+      // as an error so the next sync retries.
+      return {
+        status: 'error',
+        records: [],
+        invalidRows,
+        error: `report contained ${invalidRows} invalid row(s) and no valid records`,
+      };
     }
     return { status: 'ok', records, invalidRows };
   }

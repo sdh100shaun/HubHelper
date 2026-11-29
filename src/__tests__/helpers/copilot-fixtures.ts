@@ -423,11 +423,18 @@ export function createFakeApi(options: FakeApiOptions = {}): CopilotApi & { call
       if (route === 'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews') {
         const reviews =
           params.pull_number === 41
-            ? [{ user: { login: 'bob', type: 'User' }, state: 'APPROVED' }]
+            ? [
+                {
+                  user: { login: 'bob', type: 'User' },
+                  state: 'APPROVED',
+                  submitted_at: '2026-11-10T14:00:00Z',
+                },
+              ]
             : [
                 {
                   user: { login: 'copilot-pull-request-reviewer[bot]', type: 'Bot' },
                   state: 'APPROVED',
+                  submitted_at: '2026-11-12T10:00:00Z',
                 },
               ];
         return respond(reviews as T);

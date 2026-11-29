@@ -27,11 +27,17 @@ import { CopilotMetricsFetcher } from './metrics-fetcher.js';
 import { CopilotSeatsFetcher } from './seats-fetcher.js';
 import type { CopilotStore } from './store/copilot-store.js';
 
+/** Default per-user retention. Documented default applied by the service. */
+export const DEFAULT_RETENTION_DAYS = 400;
+
 export interface SyncOptions {
   range: DateRange;
   includeSpend?: boolean;
   includeAgentPrs?: boolean;
-  /** Per-user retention in days; older per-user rows are deleted after sync. */
+  /**
+   * Per-user retention in days; older per-user rows are deleted after sync.
+   * Defaults to {@link DEFAULT_RETENTION_DAYS} if omitted. Pass `0` to opt out.
+   */
   retentionDays?: number;
   concurrency?: number;
   onProgress?: (message: string) => void;
@@ -111,14 +117,12 @@ export class CopilotSyncService {
       }
 
       if (options.includeAgentPrs !== false) {
-        await this.syncAgentPrs(scopeId, options.range, summary, progress);
+        await this.syncAgentPrs(scope, scopeId, options.range, summary, progress);
       }
 
-      if (options.retentionDays) {
-        summary.retentionRemoved = this.store.applyRetention(
-          options.retentionDays,
-          toDay(this.now())
-        );
+      const retentionDays = options.retentionDays ?? DEFAULT_RETENTION_DAYS;
+      if (retentionDays > 0) {
+        summary.retentionRemoved = this.store.applyRetention(retentionDays, toDay(this.now()));
       }
 
       const anyErrors = Object.values(summary.days).some((c) => c.error > 0);
@@ -216,23 +220,42 @@ export class CopilotSyncService {
   }
 
   private async syncAgentPrs(
+    scope: CopilotScope,
     scopeId: number,
     range: DateRange,
     summary: SyncSummary,
     progress: (message: string) => void
   ): Promise<void> {
-    const orgs = summary.orgsAssessed;
+    // PR search only needs repository access, not Copilot settings or seats —
+    // so target orgs come from the scope itself, not `orgsAssessed`. Otherwise
+    // a token that cannot read org settings would silently skip assessable PRs.
+    const orgs = this.prTargetOrgs(scope, summary);
     if (orgs.length === 0) return;
-    try {
-      progress(`Fetching Copilot coding agent PRs for ${orgs.length} org(s)`);
-      for (const org of orgs) {
-        const prs = await this.agentPrs.fetch(org, range.from, range.to);
-        this.store.ingestAgentPrs(scopeId, prs);
-        summary.agentPrs += prs.length;
+    progress(`Fetching Copilot coding agent PRs for ${orgs.length} org(s)`);
+    for (const org of orgs) {
+      // Catch per org so one 403/404 does not stop the rest of the enterprise.
+      try {
+        const result = await this.agentPrs.fetch(org, range.from, range.to);
+        this.store.ingestAgentPrs(scopeId, result.prs);
+        summary.agentPrs += result.prs.length;
+        if (result.truncated) {
+          summary.warnings.push(
+            `Coding agent PR search for ${org} hit the 1000-result cap for ${range.from}..${range.to}; some PRs were not assessed`
+          );
+        }
+      } catch (error) {
+        summary.warnings.push(`Coding agent PRs not synced for ${org}: ${describeError(error)}`);
       }
-    } catch (error) {
-      summary.warnings.push(`Coding agent PRs not synced: ${describeError(error)}`);
     }
+  }
+
+  /** PR discovery targets: explicit org, enterprise filter, else orgs seen on seats. */
+  private prTargetOrgs(scope: CopilotScope, summary: SyncSummary): string[] {
+    if (scope.kind === 'org') return [scope.org];
+    if (scope.orgs && scope.orgs.length > 0) return [...scope.orgs];
+    // Fall back to orgs we were able to read Copilot data for. For an
+    // enterprise with no seat access either, this is empty — nothing to do.
+    return summary.orgsAssessed;
   }
 }
 

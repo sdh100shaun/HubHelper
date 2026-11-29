@@ -60,6 +60,30 @@ describe('CopilotMetricsFetcher', () => {
     expect(result.error ?? '').not.toContain('secret.example');
   });
 
+  it('reports a malformed download-link response as an error, not suppressed', async () => {
+    // Pre-fix, a response whose shape failed schema validation was treated as
+    // a five-user suppression, so the day was never retried.
+    const api = apiWith(async () => ({
+      status: 200,
+      data: { download_links: 'not-an-array' },
+    }));
+    const result = await new CopilotMetricsFetcher(api).fetchDay(ORG, 'users-1-day', 'd');
+    expect(result.status).toBe('error');
+    expect(result.error).toMatch(/schema/i);
+  });
+
+  it('reports a download with only invalid rows as an error, not ok', async () => {
+    // e.g. the signed URL returned an HTML error page; `parseRecords` sees
+    // one invalid line and no valid records.
+    const api = apiWith(
+      async () => ({ status: 200, data: { download_links: ['https://a'] } }),
+      async () => '<html>oops</html>'
+    );
+    const result = await new CopilotMetricsFetcher(api).fetchDay(ORG, 'users-1-day', 'd');
+    expect(result.status).toBe('error');
+    expect(result.invalidRows).toBeGreaterThan(0);
+  });
+
   it('throws on permission errors and reports download failures', async () => {
     const denied = apiWith(async () => {
       throw { status: 403 };
@@ -162,26 +186,150 @@ describe('CopilotBillingFetcher', () => {
 
 describe('AgentPullRequestFetcher', () => {
   it('records the requester and whether a human approved', async () => {
-    const prs = await new AgentPullRequestFetcher(createFakeApi()).fetch(
+    const result = await new AgentPullRequestFetcher(createFakeApi()).fetch(
       'acme',
       '2026-11-01',
       '2026-11-30'
     );
-    expect(prs).toHaveLength(3);
-    expect(prs[0]).toMatchObject({
+    expect(result.truncated).toBe(false);
+    expect(result.prs).toHaveLength(3);
+    expect(result.prs[0]).toMatchObject({
       repo: 'acme/api',
       number: 41,
       requestedBy: 'alice',
       humanApproved: true,
       reviewers: ['bob'],
     });
-    expect(prs[1]).toMatchObject({
+    expect(result.prs[1]).toMatchObject({
       number: 42,
       requestedBy: 'carol',
       humanApproved: false,
       reviewers: [],
     });
-    expect(prs[2]).toMatchObject({ number: 43, mergedAt: undefined, humanApproved: false });
+    expect(result.prs[2]).toMatchObject({ number: 43, mergedAt: undefined, humanApproved: false });
+  });
+
+  it('ignores approvals submitted after the PR was merged', async () => {
+    // One approval submitted an hour before the merge, one an hour after.
+    // Pre-fix, the post-merge review would satisfy the approval check even
+    // though it could not have gated the merge at the time.
+    const api: CopilotApi = {
+      download: async () => '',
+      request: (async (route: string) => {
+        if (route === 'GET /search/issues') {
+          return {
+            status: 200,
+            data: {
+              items: [
+                {
+                  number: 101,
+                  title: 'late review',
+                  html_url: 'https://github.com/acme/api/pull/101',
+                  repository_url: 'https://api.github.com/repos/acme/api',
+                  created_at: '2026-11-10T09:00:00Z',
+                  assignees: [{ login: 'alice', type: 'User' }],
+                  pull_request: { merged_at: '2026-11-10T12:00:00Z' },
+                },
+              ],
+            },
+          };
+        }
+        if (route === 'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews') {
+          return {
+            status: 200,
+            data: [
+              {
+                user: { login: 'later', type: 'User' },
+                state: 'APPROVED',
+                submitted_at: '2026-11-10T13:00:00Z',
+              },
+            ],
+          };
+        }
+        return { status: 404, data: null };
+      }) as CopilotApi['request'],
+    };
+    const result = await new AgentPullRequestFetcher(api).fetch('acme', '2026-11-01', '2026-11-30');
+    expect(result.prs[0]).toMatchObject({ number: 101, humanApproved: false });
+  });
+
+  it('paginates reviews so approvals on later pages still count', async () => {
+    // First page is 100 bot reviews; second page has the one human APPROVED.
+    const api: CopilotApi = {
+      download: async () => '',
+      request: (async (route: string, params?: Record<string, unknown>) => {
+        if (route === 'GET /search/issues') {
+          return {
+            status: 200,
+            data: {
+              items: [
+                {
+                  number: 200,
+                  title: 'many reviews',
+                  html_url: 'https://github.com/acme/api/pull/200',
+                  repository_url: 'https://api.github.com/repos/acme/api',
+                  created_at: '2026-11-10T09:00:00Z',
+                  assignees: [{ login: 'alice', type: 'User' }],
+                  pull_request: { merged_at: '2026-11-10T15:00:00Z' },
+                },
+              ],
+            },
+          };
+        }
+        if (route === 'GET /repos/{owner}/{repo}/pulls/{pull_number}/reviews') {
+          const page = params?.page ?? 1;
+          if (page === 1) {
+            return {
+              status: 200,
+              data: Array.from({ length: 100 }, () => ({
+                user: { login: 'bot', type: 'Bot' },
+                state: 'APPROVED',
+                submitted_at: '2026-11-10T14:00:00Z',
+              })),
+            };
+          }
+          return {
+            status: 200,
+            data: [
+              {
+                user: { login: 'human', type: 'User' },
+                state: 'APPROVED',
+                submitted_at: '2026-11-10T14:30:00Z',
+              },
+            ],
+          };
+        }
+        return { status: 404, data: null };
+      }) as CopilotApi['request'],
+    };
+    const result = await new AgentPullRequestFetcher(api).fetch('acme', '2026-11-01', '2026-11-30');
+    expect(result.prs[0]).toMatchObject({ number: 200, humanApproved: true, reviewers: ['human'] });
+  });
+
+  it('reports the 1000-result cap as truncated', async () => {
+    const perPage = 100;
+    const api: CopilotApi = {
+      download: async () => '',
+      request: (async (route: string, params?: Record<string, unknown>) => {
+        if (route === 'GET /search/issues') {
+          // Return a full page every time so the fetcher exhausts MAX_PAGES.
+          const items = Array.from({ length: perPage }, (_, i) => ({
+            number: Number(params?.page) * perPage + i,
+            title: 't',
+            html_url: 'https://github.com/acme/api/pull/1',
+            repository_url: 'https://api.github.com/repos/acme/api',
+            created_at: '2026-11-10T09:00:00Z',
+            assignees: [],
+            pull_request: { merged_at: null },
+          }));
+          return { status: 200, data: { items } };
+        }
+        return { status: 404, data: null };
+      }) as CopilotApi['request'],
+    };
+    const result = await new AgentPullRequestFetcher(api).fetch('acme', '2026-11-01', '2026-11-30');
+    expect(result.truncated).toBe(true);
+    expect(result.prs.length).toBe(perPage * 10);
   });
 });
 
@@ -239,6 +387,38 @@ describe('CopilotSyncService', () => {
     expect(store.db.prepare('SELECT status FROM sync_runs').get()).toEqual({ status: 'partial' });
   });
 
+  it('applies the 400-day retention default when retentionDays is omitted', async () => {
+    const store = CopilotStore.open(':memory:');
+    const spy = jest.spyOn(store, 'applyRetention');
+    await new CopilotSyncService(createFakeApi(), store, () => FIXTURE_NOW).sync(ORG, {
+      range: FIXTURE_RANGE,
+      includeAgentPrs: false,
+      includeSpend: false,
+    });
+    expect(spy).toHaveBeenCalledWith(400, expect.any(String));
+  });
+
+  it('syncs PRs for the enterprise even when the token cannot read seats', async () => {
+    // A token with repo access but no org/seat access should still get PR
+    // coverage. Pre-fix, seat failures emptied `orgsAssessed` and PR discovery
+    // was skipped entirely.
+    const store = CopilotStore.open(':memory:');
+    const base = createFakeApi();
+    const api: CopilotApi = {
+      download: base.download,
+      request: (async (route: string, params?: Record<string, unknown>) => {
+        if (route.endsWith('/seats')) throw { status: 403 };
+        if (typeof route === 'string' && route.includes('/copilot/billing')) throw { status: 403 };
+        return base.request(route, params);
+      }) as CopilotApi['request'],
+    };
+    const summary = await new CopilotSyncService(api, store, () => FIXTURE_NOW).sync(
+      { ...ENT, orgs: ['acme'] },
+      { range: FIXTURE_RANGE, includeSpend: false }
+    );
+    expect(summary.agentPrs).toBeGreaterThan(0);
+  });
+
   it('records cost centres for enterprises and applies retention', async () => {
     const store = CopilotStore.open(':memory:');
     const summary = await new CopilotSyncService(createFakeApi(), store, () => FIXTURE_NOW).sync(
@@ -284,7 +464,9 @@ describe('CopilotSyncService', () => {
       range: { from: '2026-11-20', to: '2026-11-21' },
     });
     expect(summary.warnings).toEqual(['Seats not synced: not available for this account']);
-    expect(summary.agentPrs).toBe(0);
+    // PR discovery is independent of seats access, so PRs are still collected
+    // when seats fail. Pre-fix this incorrectly skipped PR assessment.
+    expect(summary.agentPrs).toBeGreaterThan(0);
 
     const brokenPrs: CopilotApi = {
       download: base.download,
@@ -303,7 +485,34 @@ describe('CopilotSyncService', () => {
     });
     expect(s2.warnings).toEqual([
       'Spend not synced: billing down',
-      'Coding agent PRs not synced: search down',
+      'Coding agent PRs not synced for acme: search down',
     ]);
+  });
+
+  it('continues PR sync when one org fails', async () => {
+    const store = CopilotStore.open(':memory:');
+    const base = createFakeApi();
+    const api: CopilotApi = {
+      download: base.download,
+      request: (async (route: string, params?: Record<string, unknown>) => {
+        if (
+          route === 'GET /search/issues' &&
+          typeof params?.q === 'string' &&
+          params.q.includes('org:labs')
+        ) {
+          throw { status: 403 };
+        }
+        return base.request(route, params);
+      }) as CopilotApi['request'],
+    };
+    const summary = await new CopilotSyncService(api, store, () => FIXTURE_NOW).sync(
+      { ...ENT, orgs: ['acme', 'labs'] },
+      { range: FIXTURE_RANGE, includeSpend: false }
+    );
+    expect(summary.warnings).toContain(
+      'Coding agent PRs not synced for labs: the token lacks permission'
+    );
+    // acme PRs were still synced even though labs failed.
+    expect(summary.agentPrs).toBeGreaterThan(0);
   });
 });
