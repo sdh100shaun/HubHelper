@@ -61,7 +61,7 @@
   "bugs": {
     "url": "https://github.com/sdh100shaun/HubHelper/issues"
   },
-  "homepage": "https://github.com/sdh100shaun/HubHelper#readme",
+  "homepage": "https://sdh100shaun.github.io/HubHelper/",
   "engines": {
     "node": ">=24.0.0"
   },
