@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
@@ -30,7 +38,7 @@ let dbCounter = 0;
 
 beforeAll(() => {
   originalCwd = process.cwd();
-  workDir = mkdtempSync(path.join(os.tmpdir(), 'hh-copilot-cli-'));
+  workDir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'hh-copilot-cli-')));
   cpSync(path.join(originalCwd, 'policies'), path.join(workDir, 'policies'), { recursive: true });
   process.chdir(workDir);
 });
