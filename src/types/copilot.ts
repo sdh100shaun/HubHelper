@@ -28,6 +28,24 @@ export function scopeSlug(scope: CopilotScope): string {
   return scope.kind === 'org' ? scope.org : scope.enterprise;
 }
 
+/**
+ * Storage key used as the scope's primary identity in the local database.
+ *
+ * Filtered enterprise scopes (`{ kind: 'enterprise', orgs: [...] }`) are stored
+ * separately from the unfiltered enterprise so that a `--orgs labs` sync
+ * cannot overwrite the full-enterprise seat snapshot. The order of `orgs` is
+ * normalised so that the same filter always resolves to the same row.
+ */
+export function scopeStorageKey(scope: CopilotScope): string {
+  if (scope.kind === 'org') return scope.org;
+  if (!scope.orgs || scope.orgs.length === 0) return scope.enterprise;
+  const filter = [...scope.orgs]
+    .map((o) => o.toLowerCase())
+    .sort()
+    .join(',');
+  return `${scope.enterprise}#orgs=${filter}`;
+}
+
 // ============================================================================
 // Report kinds and API shapes
 // ============================================================================

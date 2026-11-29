@@ -12,6 +12,7 @@ import {
   parseRecords,
   scopeKey,
   scopeSlug,
+  scopeStorageKey,
 } from '../types/copilot.js';
 
 describe('copilot types', () => {
@@ -19,6 +20,24 @@ describe('copilot types', () => {
     expect(scopeKey({ kind: 'org', org: 'acme' })).toBe('org:acme');
     expect(scopeKey({ kind: 'enterprise', enterprise: 'mega' })).toBe('enterprise:mega');
     expect(scopeSlug({ kind: 'enterprise', enterprise: 'mega' })).toBe('mega');
+  });
+
+  it('isolates filtered enterprise scopes in storage', () => {
+    // Without a filter, store under the enterprise slug.
+    expect(scopeStorageKey({ kind: 'enterprise', enterprise: 'mega' })).toBe('mega');
+    // An `--orgs` filter writes to a dedicated key so a partial sync cannot
+    // overwrite the full enterprise seat snapshot.
+    expect(scopeStorageKey({ kind: 'enterprise', enterprise: 'mega', orgs: ['labs', 'ops'] })).toBe(
+      'mega#orgs=labs,ops'
+    );
+    // Normalises case and order so the same filter always resolves to the same row.
+    expect(scopeStorageKey({ kind: 'enterprise', enterprise: 'mega', orgs: ['Ops', 'labs'] })).toBe(
+      'mega#orgs=labs,ops'
+    );
+    // An empty filter is equivalent to no filter.
+    expect(scopeStorageKey({ kind: 'enterprise', enterprise: 'mega', orgs: [] })).toBe('mega');
+    // Org scopes are unaffected.
+    expect(scopeStorageKey({ kind: 'org', org: 'acme' })).toBe('acme');
   });
 
   describe('parseRecords', () => {

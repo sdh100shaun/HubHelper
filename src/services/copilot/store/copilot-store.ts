@@ -24,7 +24,7 @@ import type {
   SyncDayStatus,
   UserTeamDay,
 } from '../../../types/copilot.js';
-import { scopeSlug } from '../../../types/copilot.js';
+import { scopeStorageKey } from '../../../types/copilot.js';
 import { addDays } from '../dates.js';
 import { openDatabase, withTransaction } from './database.js';
 import { migrate } from './migrations.js';
@@ -69,14 +69,14 @@ export class CopilotStore {
   getScopeId(scope: CopilotScope): number | undefined {
     const row = this.db
       .prepare('SELECT id FROM scopes WHERE kind = ? AND slug = ?')
-      .get(scope.kind, scopeSlug(scope)) as { id: number } | undefined;
+      .get(scope.kind, scopeStorageKey(scope)) as { id: number } | undefined;
     return row?.id;
   }
 
   ensureScope(scope: CopilotScope): number {
     this.db
       .prepare('INSERT OR IGNORE INTO scopes (kind, slug) VALUES (?, ?)')
-      .run(scope.kind, scopeSlug(scope));
+      .run(scope.kind, scopeStorageKey(scope));
     return this.getScopeId(scope)!;
   }
 

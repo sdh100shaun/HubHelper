@@ -110,7 +110,14 @@ export function createCopilotApi(
   };
 }
 
-/** Run `worker` over `items` with at most `limit` in flight. */
+/**
+ * Run `worker` over `items` with at most `limit` in flight.
+ *
+ * On the first rejection, stop scheduling new items but await every in-flight
+ * worker before propagating the error. Without this, `Promise.all` would reject
+ * as soon as one worker failed while sibling workers kept writing to the store,
+ * which can race with CLI shutdown.
+ */
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -118,12 +125,22 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let next = 0;
+  let firstError: unknown;
+  let failed = false;
   const run = async () => {
-    while (next < items.length) {
+    while (next < items.length && !failed) {
       const index = next++;
-      results[index] = await worker(items[index]);
+      try {
+        results[index] = await worker(items[index]);
+      } catch (error) {
+        if (!failed) {
+          failed = true;
+          firstError = error;
+        }
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+  if (failed) throw firstError;
   return results;
 }

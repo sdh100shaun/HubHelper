@@ -403,15 +403,89 @@ export class AccessLog {
 
 // ── SQL guard for `copilot sql` ─────────────────────────────────────────────
 
-/** Remove comments and string literals; unquote double-quoted identifiers. */
+/**
+ * Remove comments and string literals; unquote double-quoted identifiers.
+ *
+ * Processes the SQL in a single pass so that comments inside strings, and
+ * strings that look like comments (e.g. `'--'`), do not swap roles. Pre-fix
+ * this was a sequence of independent regex replacements that mishandled
+ * `SELECT '--' AS m, login FROM users` — the `--` regex matched first and
+ * consumed the real table reference.
+ */
 export function stripSql(sql: string): string {
-  return sql
-    .replace(/--[^\n]*/g, ' ')
-    .replace(/\/\*[\s\S]*?\*\//g, ' ')
-    .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/"((?:[^"]|"")*)"/g, (_m, id: string) => id.replace(/""/g, '"'))
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/\[([^\]]*)\]/g, '$1');
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i];
+    const next = sql[i + 1];
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < sql.length && sql[i] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      if (i < sql.length) i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === "'") {
+      out += "''";
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === "'" && sql[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        if (sql[i] === "'") {
+          i++;
+          break;
+        }
+        i++;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === '"' && sql[i + 1] === '"') {
+          out += '"';
+          i += 2;
+          continue;
+        }
+        if (sql[i] === '"') {
+          i++;
+          break;
+        }
+        out += sql[i];
+        i++;
+      }
+      continue;
+    }
+    if (ch === '`') {
+      i++;
+      while (i < sql.length && sql[i] !== '`') {
+        out += sql[i];
+        i++;
+      }
+      if (i < sql.length) i++;
+      continue;
+    }
+    if (ch === '[') {
+      i++;
+      while (i < sql.length && sql[i] !== ']') {
+        out += sql[i];
+        i++;
+      }
+      if (i < sql.length) i++;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 /** Whether a query reads any table or view that holds per-user rows. */

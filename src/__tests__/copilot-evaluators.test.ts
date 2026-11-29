@@ -60,7 +60,7 @@ beforeAll(async () => {
 });
 
 describe('Copilot evaluators', () => {
-  it('return nothing without Copilot data', async () => {
+  it('return nothing and mark themselves not-assessed without Copilot data', async () => {
     for (const E of [
       CopilotIdleSeatEvaluator,
       CopilotPublicCodeMatchingEvaluator,
@@ -70,7 +70,13 @@ describe('Copilot evaluators', () => {
       const result = await new E().evaluate(ctx(), {}, 'low');
       expect(result.issues).toEqual([]);
       expect(result.metadata?.itemsEvaluated).toBe(0);
+      expect(result.metadata?.notAssessed).toBe(true);
     }
+  });
+
+  it('do not mark themselves not-assessed when Copilot data is present', async () => {
+    const result = await new CopilotIdleSeatEvaluator().evaluate(ctx(org), {}, 'low');
+    expect(result.metadata?.notAssessed).toBeUndefined();
   });
 
   it('HH-GH-011 flags idle and never-used seats', async () => {

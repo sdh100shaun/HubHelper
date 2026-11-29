@@ -218,6 +218,18 @@ describe('SQL guard', () => {
     expect(sqlReadsUserData('select * from USER_DAY_METRICS')).toBe(true);
     expect(sqlReadsUserData('WITH x AS (SELECT * FROM "seat_day") SELECT * FROM x')).toBe(true);
     expect(sqlReadsUserData('SELECT * FROM v_idle_seats')).toBe(true);
+    // cost_centre_members.member_ref and findings.description also hold logins.
+    expect(sqlReadsUserData('SELECT * FROM cost_centre_members')).toBe(true);
+    expect(sqlReadsUserData('SELECT description FROM findings')).toBe(true);
+  });
+
+  it('cannot be bypassed with a string literal that looks like a comment', () => {
+    // Previously, independent regex replacements stripped `-- users` first,
+    // consuming the real `users` table reference. The state-machine parser
+    // processes the string literal first and keeps `users` visible.
+    expect(sqlReadsUserData("SELECT '--' AS marker, login FROM users")).toBe(true);
+    expect(sqlReadsUserData("SELECT '/*' AS marker, login FROM seat_day")).toBe(true);
+    expect(sqlReadsUserData("SELECT login /* '--' */ FROM users")).toBe(true);
   });
 
   it('allows only a single SELECT', () => {

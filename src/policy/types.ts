@@ -254,6 +254,12 @@ export interface EvaluationResult {
   metadata?: {
     itemsEvaluated: number;
     executionTimeMs: number;
+    /**
+     * True when the evaluator could not run because the required input is
+     * absent (e.g. a `github.copilot` control with no Copilot model). These
+     * controls are reported as not-applicable rather than compliant.
+     */
+    notAssessed?: boolean;
   };
 }
 

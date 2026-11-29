@@ -37,11 +37,17 @@ abstract class CopilotEvaluator extends BaseEvaluator {
   ): Promise<EvaluationResult> {
     const start = Date.now();
     const model = context.copilot;
-    const issues = model ? this.check(model, parameters, severity) : [];
+    if (!model) {
+      return {
+        controlId: this.controlId,
+        issues: [],
+        metadata: { itemsEvaluated: 0, executionTimeMs: Date.now() - start, notAssessed: true },
+      };
+    }
     return {
       controlId: this.controlId,
-      issues,
-      metadata: { itemsEvaluated: model ? 1 : 0, executionTimeMs: Date.now() - start },
+      issues: this.check(model, parameters, severity),
+      metadata: { itemsEvaluated: 1, executionTimeMs: Date.now() - start },
     };
   }
 

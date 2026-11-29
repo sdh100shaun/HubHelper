@@ -52,7 +52,7 @@ export class ComplianceReporter {
     const controls: FrameworkControl[] = [];
     let compliant = 0;
     let nonCompliant = 0;
-    const notApplicable = 0;
+    let notApplicable = 0;
 
     // Group issues by control ID
     const issuesByControl = new Map<string, SecurityIssue[]>();
@@ -64,6 +64,8 @@ export class ComplianceReporter {
       issuesByControl.get(controlId)!.push(issue);
     }
 
+    const notAssessed = new Set(engineResult.notAssessedControlIds ?? []);
+
     // Process each control
     for (const control of engineResult.policy.controls) {
       if (!control.mappings?.[framework]) {
@@ -71,12 +73,16 @@ export class ComplianceReporter {
       }
 
       const controlIssues = issuesByControl.get(control.id) || [];
-      const status = controlIssues.length > 0 ? 'non-compliant' : 'compliant';
-
-      if (status === 'compliant') {
-        compliant++;
-      } else {
+      let status: FrameworkControl['status'];
+      if (notAssessed.has(control.id)) {
+        status = 'not-applicable';
+        notApplicable++;
+      } else if (controlIssues.length > 0) {
+        status = 'non-compliant';
         nonCompliant++;
+      } else {
+        status = 'compliant';
+        compliant++;
       }
 
       controls.push({
@@ -113,11 +119,9 @@ export class ComplianceReporter {
       lines.push(`Framework: ${framework}`);
       lines.push('-'.repeat(80));
       lines.push(
-        `Total Controls: ${report.statistics.total} | Compliant: ${report.statistics.compliant} | Non-Compliant: ${report.statistics.nonCompliant}`
+        `Total Controls: ${report.statistics.total} | Compliant: ${report.statistics.compliant} | Non-Compliant: ${report.statistics.nonCompliant} | Not Assessed: ${report.statistics.notApplicable}`
       );
-      lines.push(
-        `Compliance Rate: ${((report.statistics.compliant / report.statistics.total) * 100).toFixed(1)}%`
-      );
+      lines.push(`Compliance Rate: ${this.complianceRate(report).toFixed(1)}%`);
       lines.push('');
 
       // Show non-compliant controls
@@ -149,16 +153,16 @@ export class ComplianceReporter {
       lines.push(`- **Total Controls**: ${report.statistics.total}`);
       lines.push(`- **Compliant**: ${report.statistics.compliant}`);
       lines.push(`- **Non-Compliant**: ${report.statistics.nonCompliant}`);
-      lines.push(
-        `- **Compliance Rate**: ${((report.statistics.compliant / report.statistics.total) * 100).toFixed(1)}%\n`
-      );
+      lines.push(`- **Not Assessed**: ${report.statistics.notApplicable}`);
+      lines.push(`- **Compliance Rate**: ${this.complianceRate(report).toFixed(1)}%\n`);
 
       lines.push('### Control Status\n');
       lines.push('| Control ID | Statement | Framework Mappings | Status | Issues |');
       lines.push('|------------|-----------|-------------------|--------|--------|');
 
       for (const control of report.controls) {
-        const statusEmoji = control.status === 'compliant' ? '✅' : '❌';
+        const statusEmoji =
+          control.status === 'compliant' ? '✅' : control.status === 'non-compliant' ? '❌' : '⚪';
         lines.push(
           `| ${control.id} | ${control.statement} | ${control.mapped.join(', ')} | ${statusEmoji} ${control.status} | ${control.issues.length} |`
         );
@@ -211,6 +215,7 @@ export class ComplianceReporter {
     );
     lines.push('    .badge.compliant { background: #27ae60; color: white; }');
     lines.push('    .badge.non-compliant { background: #e74c3c; color: white; }');
+    lines.push('    .badge.not-applicable { background: #95a5a6; color: white; }');
     lines.push('  </style>');
     lines.push('</head>');
     lines.push('<body>');
@@ -218,10 +223,7 @@ export class ComplianceReporter {
     lines.push('    <h1>🔒 Compliance Framework Report</h1>');
 
     for (const [framework, report] of Object.entries(reports)) {
-      const complianceRate = (
-        (report.statistics.compliant / report.statistics.total) *
-        100
-      ).toFixed(1);
+      const complianceRate = this.complianceRate(report).toFixed(1);
 
       lines.push(`    <h2>${framework}</h2>`);
       lines.push('    <div class="statistics">');
@@ -256,8 +258,18 @@ export class ComplianceReporter {
       lines.push('      <tbody>');
 
       for (const control of report.controls) {
-        const statusClass = control.status === 'compliant' ? 'compliant' : 'non-compliant';
-        const statusText = control.status === 'compliant' ? '✅ Compliant' : '❌ Non-Compliant';
+        const statusClass =
+          control.status === 'compliant'
+            ? 'compliant'
+            : control.status === 'non-compliant'
+              ? 'non-compliant'
+              : 'not-applicable';
+        const statusText =
+          control.status === 'compliant'
+            ? '✅ Compliant'
+            : control.status === 'non-compliant'
+              ? '❌ Non-Compliant'
+              : '⚪ Not Assessed';
 
         lines.push('        <tr>');
         lines.push(`          <td><strong>${control.id}</strong></td>`);
@@ -305,6 +317,16 @@ export class ComplianceReporter {
     }
 
     fs.writeFileSync(filePath, content, 'utf-8');
+  }
+
+  /**
+   * Compliance rate over assessed controls only. Not-assessed controls are
+   * excluded so that missing Copilot data cannot inflate the headline rate.
+   */
+  private complianceRate(report: FrameworkReport): number {
+    const assessed = report.statistics.compliant + report.statistics.nonCompliant;
+    if (assessed === 0) return 0;
+    return (report.statistics.compliant / assessed) * 100;
   }
 
   /**

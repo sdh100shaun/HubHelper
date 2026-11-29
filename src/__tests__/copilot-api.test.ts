@@ -125,6 +125,27 @@ describe('copilot api helpers', () => {
     expect(await mapWithConcurrency([], 3, async () => 1)).toEqual([]);
   });
 
+  it('stops scheduling after a worker fails and awaits in-flight workers', async () => {
+    const started: number[] = [];
+    const finished: number[] = [];
+    let inFlight = 0;
+    const result = mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async (n) => {
+      started.push(n);
+      inFlight++;
+      await new Promise((r) => setTimeout(r, 2));
+      inFlight--;
+      finished.push(n);
+      if (n === 1) throw new Error('boom');
+    });
+    await expect(result).rejects.toThrow('boom');
+    // When the promise rejects, no worker is still in flight (would otherwise
+    // keep writing to the store after the CLI closes it).
+    expect(inFlight).toBe(0);
+    // Later items must not have been scheduled after the failure.
+    expect(started).not.toContain(5);
+    expect(started).not.toContain(6);
+  });
+
   it('sends the pinned API version and downloads without the token', async () => {
     const request = jest.fn(async () => ({ status: 200, data: { ok: true } }));
     const fetchImpl = jest.fn(async () => ({ ok: true, status: 200, text: async () => 'body' }));

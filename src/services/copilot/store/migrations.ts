@@ -342,6 +342,10 @@ export const USER_LEVEL_OBJECTS: readonly string[] = [
   'raw_reports',
   'v_idle_seats',
   'v_team_day',
+  // `cost_centre_members.member_ref` holds user logins when member_type = 'user';
+  // `findings.description` embeds logins in text such as "Copilot seat for frank".
+  'cost_centre_members',
+  'findings',
 ];
 
 export function currentVersion(db: DatabaseSync): number {
