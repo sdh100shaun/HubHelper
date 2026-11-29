@@ -1,4 +1,4 @@
-import type { SecurityIssue } from '../types/index';
+import { COPILOT_ISSUE_CONTROL_IDS, type SecurityIssue } from '../types/index';
 import {
   getControlId,
   getFindingFingerprint,
@@ -39,6 +39,13 @@ describe('finding-identity', () => {
     it('returns the placeholder for unknown types', () => {
       expect(getControlId('something-else')).toBe(UNKNOWN_CONTROL_ID);
     });
+
+    it.each(Object.entries(COPILOT_ISSUE_CONTROL_IDS))(
+      'maps Copilot finding %s to %s',
+      (type, id) => {
+        expect(getControlId(type)).toBe(id);
+      }
+    );
   });
 
   describe('getFindingSubject', () => {

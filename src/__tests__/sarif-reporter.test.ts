@@ -61,10 +61,18 @@ describe('SarifReporter', () => {
 
   it('uses the catalog control ID as the rule ID', () => {
     const sarif = reporter.generateSarif(
-      withIssues([issue({ type: 'disabled-actions' }), issue({ type: 'action_failure' })])
+      withIssues([
+        issue({ type: 'disabled-actions' }),
+        issue({ type: 'action_failure' }),
+        issue({ type: 'copilot-idle-seat' }),
+      ])
     );
 
-    expect(sarif.runs[0].results.map((r) => r.ruleId)).toEqual(['HH-GH-004', 'HH-GH-008']);
+    expect(sarif.runs[0].results.map((r) => r.ruleId)).toEqual([
+      'HH-GH-004',
+      'HH-GH-008',
+      'HH-GH-011',
+    ]);
   });
 
   it('points PR findings at the pull request', () => {

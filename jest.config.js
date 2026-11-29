@@ -10,7 +10,13 @@ export default {
     '^@octokit/plugin-throttling$': '<rootDir>/src/__mocks__/@octokit/plugin-throttling.ts',
     '^@octokit/plugin-retry$': '<rootDir>/src/__mocks__/@octokit/plugin-retry.ts',
   },
+  // commander 15 ships as ES modules only; compile just that package to CommonJS for Jest.
+  transformIgnorePatterns: ['/node_modules/(?!commander/)'],
   transform: {
+    '^.+/node_modules/commander/.+\\.js$': [
+      'ts-jest',
+      { tsconfig: { allowJs: true, checkJs: false, isolatedModules: true }, diagnostics: false },
+    ],
     '^.+\\.ts$': [
       'ts-jest',
       {

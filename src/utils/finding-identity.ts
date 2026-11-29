@@ -7,7 +7,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { SecurityIssue } from '../types/index.js';
+import { COPILOT_ISSUE_CONTROL_IDS, type SecurityIssue } from '../types/index.js';
 
 const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   'self-merge': 'HH-GH-001',
@@ -20,6 +20,7 @@ const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   action_failure: 'HH-GH-008',
   'security-pr-volume': 'HH-GH-009',
   'contractor-repo-access': 'HH-GH-010',
+  ...COPILOT_ISSUE_CONTROL_IDS,
 };
 
 /** Placeholder control ID for issue types without a catalog control. */

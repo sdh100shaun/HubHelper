@@ -10,6 +10,7 @@
  * @module policy/engine
  */
 
+import type { CopilotUsageModel } from '../services/copilot/model.js';
 import type {
   PullRequest,
   Repository,
@@ -41,6 +42,12 @@ export interface PolicyEngineResult {
    * feed dependent controls and statistics but are not findings themselves.
    */
   classifiedItems: SecurityIssue[];
+  /**
+   * Controls that ran but reported they had no input to assess (e.g. Copilot
+   * controls when Copilot data is absent). Compliance reports treat these as
+   * not-applicable rather than compliant.
+   */
+  notAssessedControlIds: string[];
   statistics: {
     controlsEvaluated: number;
     totalIssues: number;
@@ -69,7 +76,8 @@ export class PolicyEngine {
     repositories: Repository[],
     pullRequests: PullRequest[],
     workflowRuns: WorkflowRun[],
-    orgMembers?: UserProfile[]
+    orgMembers?: UserProfile[],
+    copilot?: CopilotUsageModel
   ): Promise<PolicyEngineResult> {
     if (!this.policy) {
       throw new Error('Policy not loaded. Call loadPolicy() first.');
@@ -83,12 +91,14 @@ export class PolicyEngine {
       scope: this.policy.scope,
       classifierResults: new Map(),
       orgMembers,
+      copilot,
     };
 
     const allIssues: SecurityIssue[] = [];
     const reviewIssues: SecurityIssue[] = [];
     const classifiedItems: SecurityIssue[] = [];
     const evaluationResults: EvaluationResult[] = [];
+    const notAssessedControlIds: string[] = [];
 
     // Execute controls in order (already sorted by resolver)
     for (const control of this.policy.controls) {
@@ -102,6 +112,10 @@ export class PolicyEngine {
       try {
         const result = await this.evaluateControl(control, context);
         evaluationResults.push(result);
+
+        if (result.metadata?.notAssessed) {
+          notAssessedControlIds.push(control.id);
+        }
 
         // Store classifier results for dependent controls
         if (control.evaluator.kind === 'classifier') {
@@ -143,6 +157,7 @@ export class PolicyEngine {
       issues: allIssues,
       reviewIssues,
       classifiedItems,
+      notAssessedControlIds,
       statistics: {
         controlsEvaluated: evaluationResults.length,
         totalIssues: allIssues.length,
