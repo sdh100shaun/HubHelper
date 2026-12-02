@@ -1,0 +1,18 @@
+{
+  "name": "HubHelper DVSA Reporter",
+  "description": "Read-only Copilot usage, seat and billing analytics for the dvsa organisation. Used by HubHelper (https://github.com/sdh100shaun/HubHelper) to generate weekly individual-use and budget-cap reports. No write access, no webhooks.",
+  "url": "https://github.com/sdh100shaun/HubHelper",
+  "hook_attributes": {
+    "url": "https://example.invalid/hubhelper-no-webhooks",
+    "active": false
+  },
+  "redirect_url": "http://localhost:4567/manifest/callback",
+  "public": false,
+  "default_permissions": {
+    "members": "read",
+    "metadata": "read",
+    "organization_administration": "read",
+    "organization_copilot_seat_management": "read"
+  },
+  "default_events": []
+}

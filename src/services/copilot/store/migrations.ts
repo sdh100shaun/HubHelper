@@ -323,8 +323,32 @@ FROM user_day_metrics
 GROUP BY scope_id, day, org_login;
 `;
 
+const BUDGETS_SQL = `
+CREATE TABLE budgets (
+  scope_id INTEGER NOT NULL REFERENCES scopes(id) ON DELETE CASCADE,
+  budget_id TEXT NOT NULL,
+  name TEXT,
+  target_amount REAL NOT NULL DEFAULT 0,
+  period TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (scope_id, budget_id)
+);
+
+CREATE TABLE budget_user_states (
+  scope_id INTEGER NOT NULL REFERENCES scopes(id) ON DELETE CASCADE,
+  budget_id TEXT NOT NULL,
+  login TEXT NOT NULL,
+  day TEXT NOT NULL,
+  consumed REAL NOT NULL DEFAULT 0,
+  target_amount REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (scope_id, budget_id, login, day)
+);
+CREATE INDEX idx_budget_user_states_login ON budget_user_states (login, day);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, description: 'Initial Copilot Insights schema', sql: INIT_SQL },
+  { version: 2, description: 'Copilot budgets and per-user budget states', sql: BUDGETS_SQL },
 ];
 
 /** Tables and views holding per-user rows. Reading these needs a logged reason. */
@@ -346,6 +370,7 @@ export const USER_LEVEL_OBJECTS: readonly string[] = [
   // `findings.description` embeds logins in text such as "Copilot seat for frank".
   'cost_centre_members',
   'findings',
+  'budget_user_states',
 ];
 
 export function currentVersion(db: DatabaseSync): number {

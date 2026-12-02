@@ -12,6 +12,8 @@ import { statSync } from 'node:fs';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type {
   AgentPullRequest,
+  CopilotBudget,
+  CopilotBudgetUserState,
   CopilotOrgSettings,
   CopilotScope,
   CopilotSeat,
@@ -147,7 +149,12 @@ export class CopilotStore {
 
   // ── Ingest ────────────────────────────────────────────────────────────────
 
-  private saveRaw(scopeId: number, kind: ReportKind, day: string, raw: RawRecord[]): void {
+  private saveRaw(
+    scopeId: number,
+    kind: ReportKind | 'budgets',
+    day: string,
+    raw: RawRecord[]
+  ): void {
     this.db
       .prepare(
         'INSERT OR REPLACE INTO raw_reports (scope_id, report_kind, day, payload_json) VALUES (?, ?, ?, ?)'
@@ -361,6 +368,91 @@ export class CopilotStore {
     });
   }
 
+  /**
+   * Replace Copilot budgets and per-user states for a scope on the given day.
+   * Budget definitions are keyed by (scope_id, budget_id) and refreshed in
+   * place; user-state rows are keyed by (scope_id, budget_id, login, day).
+   */
+  ingestBudgets(
+    scopeId: number,
+    day: string,
+    raw: RawRecord[],
+    budgets: CopilotBudget[],
+    userStates: CopilotBudgetUserState[],
+    now: Date = new Date()
+  ): void {
+    withTransaction(this.db, () => {
+      this.saveRaw(scopeId, 'budgets', day, raw);
+      this.db.prepare('DELETE FROM budgets WHERE scope_id = ?').run(scopeId);
+      this.db
+        .prepare('DELETE FROM budget_user_states WHERE scope_id = ? AND day = ?')
+        .run(scopeId, day);
+      const insertBudget = this.db.prepare(
+        `INSERT INTO budgets (scope_id, budget_id, name, target_amount, period, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      const nowIso = now.toISOString();
+      for (const b of budgets) {
+        insertBudget.run(scopeId, b.id, v(b.name), b.targetAmount, v(b.expiresAt), nowIso);
+      }
+      const insertState = this.db.prepare(
+        `INSERT OR REPLACE INTO budget_user_states
+         (scope_id, budget_id, login, day, consumed, target_amount)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      );
+      for (const s of userStates) {
+        insertState.run(scopeId, s.budgetId, s.login, s.day, s.consumedAmount, s.targetAmount);
+      }
+    });
+  }
+
+  /** Budgets recorded against a scope. Ordered by budget id for determinism. */
+  listBudgets(scopeId: number): CopilotBudget[] {
+    const rows = this.db
+      .prepare(
+        `SELECT budget_id, name, target_amount FROM budgets WHERE scope_id = ? ORDER BY budget_id`
+      )
+      .all(scopeId) as Array<{ budget_id: string; name: string | null; target_amount: number }>;
+    return rows.map((r) => ({
+      id: r.budget_id,
+      name: r.name ?? undefined,
+      targetAmount: r.target_amount,
+      consumedAmount: 0,
+    }));
+  }
+
+  /** Per-user budget states for a scope, optionally filtered to one day. */
+  listBudgetUserStates(scopeId: number, day?: string): CopilotBudgetUserState[] {
+    const rows = (
+      day === undefined
+        ? this.db
+            .prepare(
+              `SELECT budget_id, login, day, consumed, target_amount FROM budget_user_states
+               WHERE scope_id = ? ORDER BY day, budget_id, login`
+            )
+            .all(scopeId)
+        : this.db
+            .prepare(
+              `SELECT budget_id, login, day, consumed, target_amount FROM budget_user_states
+               WHERE scope_id = ? AND day = ? ORDER BY budget_id, login`
+            )
+            .all(scopeId, day)
+    ) as Array<{
+      budget_id: string;
+      login: string;
+      day: string;
+      consumed: number;
+      target_amount: number;
+    }>;
+    return rows.map((r) => ({
+      budgetId: r.budget_id,
+      login: r.login,
+      day: r.day,
+      consumedAmount: r.consumed,
+      targetAmount: r.target_amount,
+    }));
+  }
+
   ingestAgentPrs(scopeId: number, prs: AgentPullRequest[]): void {
     withTransaction(this.db, () => {
       const insert = this.db.prepare(
@@ -441,7 +533,13 @@ export class CopilotStore {
     const cutoff = addDays(today, -perUserDays);
     let removed = 0;
     withTransaction(this.db, () => {
-      for (const table of ['user_day_metrics', 'user_day_breakdown', 'user_team_day', 'seat_day']) {
+      for (const table of [
+        'user_day_metrics',
+        'user_day_breakdown',
+        'user_team_day',
+        'seat_day',
+        'budget_user_states',
+      ]) {
         removed += Number(
           this.db.prepare(`DELETE FROM ${table} WHERE day < ?`).run(cutoff).changes
         );
@@ -449,7 +547,7 @@ export class CopilotStore {
       removed += Number(
         this.db
           .prepare(
-            "DELETE FROM raw_reports WHERE report_kind IN ('users-1-day', 'user-teams-1-day') AND day < ?"
+            "DELETE FROM raw_reports WHERE report_kind IN ('users-1-day', 'user-teams-1-day', 'budgets') AND day < ?"
           )
           .run(cutoff).changes
       );
@@ -486,6 +584,10 @@ export class CopilotStore {
       );
       removed += Number(
         this.db.prepare('DELETE FROM spend_day WHERE user_login = ? COLLATE NOCASE').run(login)
+          .changes
+      );
+      removed += Number(
+        this.db.prepare('DELETE FROM budget_user_states WHERE login = ? COLLATE NOCASE').run(login)
           .changes
       );
       this.db

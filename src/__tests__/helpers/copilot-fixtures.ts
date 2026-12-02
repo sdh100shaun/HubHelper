@@ -151,6 +151,8 @@ export interface FakeApiOptions {
   settingsDenied?: string[];
   publicCode?: Record<string, string>;
   today?: string;
+  /** Status thrown for the org budgets endpoint. */
+  budgetsStatus?: number;
 }
 
 class HttpError extends Error {
@@ -364,6 +366,52 @@ export function createFakeApi(options: FakeApiOptions = {}): CopilotApi & { call
               netAmount: 1.2,
             },
           ],
+        } as T);
+      }
+      if (route.includes('/settings/billing/budgets')) {
+        if (options.budgetsStatus) throw new HttpError(options.budgetsStatus);
+        const page = Number(params.page ?? 1);
+        if (page > 1) return respond({ budgets: [], has_next_page: false } as T);
+        return respond({
+          budgets: [
+            {
+              id: 'budget-org',
+              budget_type: 'ProductPricing',
+              budget_amount: 1000,
+              budget_scope: 'organization',
+              budget_entity_name: 'acme',
+              consumed_amount: 120,
+              budget_product_sku: 'copilot',
+              prevent_further_usage: false,
+              budget_alerting: { will_alert: true, alert_recipients: ['admins'] },
+            },
+            {
+              id: 'budget-alice',
+              budget_type: 'ProductPricing',
+              budget_amount: 50,
+              budget_scope: 'user',
+              budget_entity_name: 'alice',
+              user: 'alice',
+              consumed_amount: 12,
+              budget_product_sku: 'copilot',
+              prevent_further_usage: false,
+              budget_alerting: { will_alert: false, alert_recipients: [] },
+            },
+            {
+              id: 'budget-bob',
+              budget_type: 'ProductPricing',
+              budget_amount: 50,
+              budget_scope: 'user',
+              budget_entity_name: 'bob',
+              user: 'bob',
+              consumed_amount: 44,
+              budget_product_sku: 'copilot',
+              prevent_further_usage: false,
+              budget_alerting: { will_alert: false, alert_recipients: [] },
+            },
+          ],
+          has_next_page: false,
+          total_count: 3,
         } as T);
       }
       if (route.includes('/settings/billing/cost-centers')) {

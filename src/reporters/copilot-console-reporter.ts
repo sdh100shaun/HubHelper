@@ -282,7 +282,7 @@ export class CopilotConsoleReporter {
       );
     }
     this.write(
-      `  Seats ${summary.seats} · spend days ${summary.spendDays} · coding agent PRs ${summary.agentPrs}`
+      `  Seats ${summary.seats} · spend days ${summary.spendDays} · coding agent PRs ${summary.agentPrs} · budgets ${summary.budgets}`
     );
     if (summary.orgsNotAssessed.length > 0) {
       this.write(chalk.yellow(`  Not assessed (no access): ${summary.orgsNotAssessed.join(', ')}`));

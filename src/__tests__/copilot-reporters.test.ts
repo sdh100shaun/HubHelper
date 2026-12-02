@@ -189,7 +189,7 @@ describe('copilot console reporter', () => {
     });
     expect(text()).toContain('AI summary');
     reporter.printStatus(store.status());
-    expect(text()).toContain('schema v1');
+    expect(text()).toContain('schema v2');
     reporter.printStatus({ ...store.status(), sizeBytes: 2 * 1024 * 1024 });
     expect(text()).toContain('2.0 MB');
     reporter.info('hello');
@@ -238,6 +238,7 @@ describe('copilot console reporter', () => {
       orgsNotAssessed: ['labs'],
       spendDays: 1,
       agentPrs: 0,
+      budgets: 2,
       warnings: ['Spend not synced'],
       retentionRemoved: 4,
     });

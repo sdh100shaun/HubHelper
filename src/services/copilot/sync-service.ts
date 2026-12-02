@@ -34,6 +34,8 @@ export interface SyncOptions {
   range: DateRange;
   includeSpend?: boolean;
   includeAgentPrs?: boolean;
+  /** Fetch Copilot budget allocations (org scopes only). Defaults to `true`. */
+  includeBudgets?: boolean;
   /**
    * Per-user retention in days; older per-user rows are deleted after sync.
    * Defaults to {@link DEFAULT_RETENTION_DAYS} if omitted. Pass `0` to opt out.
@@ -50,6 +52,7 @@ export interface SyncSummary {
   orgsNotAssessed: string[];
   spendDays: number;
   agentPrs: number;
+  budgets: number;
   warnings: string[];
   retentionRemoved: number;
 }
@@ -90,6 +93,7 @@ export class CopilotSyncService {
       orgsNotAssessed: [],
       spendDays: 0,
       agentPrs: 0,
+      budgets: 0,
       warnings: [],
       retentionRemoved: 0,
     };
@@ -114,6 +118,10 @@ export class CopilotSyncService {
 
       if (options.includeSpend !== false) {
         await this.syncSpend(scope, scopeId, days, summary, progress);
+      }
+
+      if (options.includeBudgets !== false) {
+        await this.syncBudgets(scope, scopeId, summary, progress);
       }
 
       if (options.includeAgentPrs !== false) {
@@ -216,6 +224,38 @@ export class CopilotSyncService {
       }
     } catch (error) {
       summary.warnings.push(`Spend not synced: ${describeError(error)}`);
+    }
+  }
+
+  private async syncBudgets(
+    scope: CopilotScope,
+    scopeId: number,
+    summary: SyncSummary,
+    progress: (message: string) => void
+  ): Promise<void> {
+    // The budgets endpoint is org-level only. Enterprise scopes have no
+    // documented equivalent — skip them silently rather than warn.
+    if (scope.kind !== 'org') return;
+    try {
+      progress('Fetching Copilot budgets');
+      const today = toDay(this.now());
+      const result = await this.billing.fetchBudgets({
+        scopeId,
+        scopeKind: 'org',
+        org: scope.org,
+        day: today,
+      });
+      this.store.ingestBudgets(
+        scopeId,
+        today,
+        result.raw,
+        result.budgets,
+        result.userStates,
+        this.now()
+      );
+      summary.budgets = result.budgets.length;
+    } catch (error) {
+      summary.warnings.push(`Budgets not synced: ${describeError(error)}`);
     }
   }
 

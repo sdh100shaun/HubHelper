@@ -72,7 +72,7 @@ describe('Copilot database', () => {
 
   it('rejects a schema newer than this version and is idempotent', () => {
     const db = openDatabase(':memory:');
-    expect(migrate(db)).toEqual([1]);
+    expect(migrate(db)).toEqual([1, 2]);
     expect(migrate(db)).toEqual([]);
     db.exec('PRAGMA user_version = 99');
     expect(() => migrate(db)).toThrow('newer');
@@ -217,6 +217,118 @@ describe('CopilotStore', () => {
     expect(count('findings')).toBe(1);
     expect(store.status().scopes[0]).toMatchObject({ kind: 'org', slug: 'acme' });
     store.vacuum();
+  });
+
+  it('persists budgets and per-user budget states with replace-on-reingest', () => {
+    const store = CopilotStore.open(':memory:');
+    const id = store.ensureScope(ORG);
+    const now = new Date('2026-11-25T10:00:00Z');
+    const rawPayload = [
+      { id: 'b1', budget_amount: 100, consumed_amount: 10 },
+      { id: 'b2', budget_amount: 50, consumed_amount: 5, user: 'alice' },
+    ];
+    store.ingestBudgets(
+      id,
+      '2026-11-25',
+      rawPayload,
+      [
+        { id: 'b1', name: 'Org budget', targetAmount: 100, consumedAmount: 10 },
+        { id: 'b2', name: 'Alice', targetAmount: 50, consumedAmount: 5, user: 'alice' },
+      ],
+      [
+        {
+          budgetId: 'b2',
+          login: 'alice',
+          day: '2026-11-25',
+          consumedAmount: 5,
+          targetAmount: 50,
+        },
+      ],
+      now
+    );
+    expect(store.listBudgets(id)).toEqual([
+      { id: 'b1', name: 'Org budget', targetAmount: 100, consumedAmount: 0 },
+      { id: 'b2', name: 'Alice', targetAmount: 50, consumedAmount: 0 },
+    ]);
+    expect(store.listBudgetUserStates(id)).toEqual([
+      {
+        budgetId: 'b2',
+        login: 'alice',
+        day: '2026-11-25',
+        consumedAmount: 5,
+        targetAmount: 50,
+      },
+    ]);
+    expect(store.listBudgetUserStates(id, '2026-11-24')).toEqual([]);
+
+    // Re-ingest replaces existing rows for the same day without duplication.
+    store.ingestBudgets(
+      id,
+      '2026-11-25',
+      rawPayload,
+      [{ id: 'b2', name: 'Alice', targetAmount: 50, consumedAmount: 7, user: 'alice' }],
+      [
+        {
+          budgetId: 'b2',
+          login: 'alice',
+          day: '2026-11-25',
+          consumedAmount: 7,
+          targetAmount: 50,
+        },
+      ],
+      now
+    );
+    expect(store.listBudgets(id).map((b) => b.id)).toEqual(['b2']);
+    const states = store.listBudgetUserStates(id);
+    expect(states).toHaveLength(1);
+    expect(states[0].consumedAmount).toBe(7);
+    // The raw payload is persisted under report_kind = 'budgets'.
+    const raw = store.db
+      .prepare('SELECT payload_json FROM raw_reports WHERE report_kind = ?')
+      .get('budgets') as { payload_json: string };
+    expect(JSON.parse(raw.payload_json)).toHaveLength(2);
+  });
+
+  it('purges budget user states and respects retention', () => {
+    const store = CopilotStore.open(':memory:');
+    const id = store.ensureScope(ORG);
+    store.ingestBudgets(
+      id,
+      '2025-01-01',
+      [],
+      [{ id: 'b1', targetAmount: 10, consumedAmount: 1 }],
+      [
+        {
+          budgetId: 'b1',
+          login: 'alice',
+          day: '2025-01-01',
+          consumedAmount: 1,
+          targetAmount: 10,
+        },
+      ]
+    );
+    store.ingestUserDays(id, '2026-11-01', [], [user('2026-11-01', 1, 'alice')]);
+    const removed = store.applyRetention(400, '2026-11-25');
+    expect(removed).toBeGreaterThan(0);
+    expect(store.listBudgetUserStates(id)).toEqual([]);
+
+    store.ingestBudgets(
+      id,
+      '2026-11-25',
+      [],
+      [{ id: 'b2', targetAmount: 20, consumedAmount: 3 }],
+      [
+        {
+          budgetId: 'b2',
+          login: 'alice',
+          day: '2026-11-25',
+          consumedAmount: 3,
+          targetAmount: 20,
+        },
+      ]
+    );
+    expect(store.purgeUser('alice', 'sha256:x')).toBeGreaterThan(0);
+    expect(store.listBudgetUserStates(id)).toEqual([]);
   });
 
   it('caches AI summaries per subject', () => {

@@ -49,6 +49,11 @@ export function costCentresPath(enterprise: string): string {
   return `GET /enterprises/${encodeURIComponent(enterprise)}/settings/billing/cost-centers`;
 }
 
+/** Org-level budgets endpoint. The enterprise variant is not supported here. */
+export function budgetsPath(org: string): string {
+  return `GET /organizations/${encodeURIComponent(org)}/settings/billing/budgets`;
+}
+
 export type Capability = 'metrics' | 'seats' | 'spend' | 'costCentres';
 
 export type CapabilityMap = Record<Capability, boolean>;

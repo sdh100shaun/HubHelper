@@ -172,6 +172,45 @@ export interface CostCentre {
   orgs: string[];
 }
 
+/**
+ * One row from `GET /organizations/{org}/settings/billing/budgets`. Fields
+ * mirror the documented response; optional ones are omitted when absent.
+ */
+export interface CopilotBudget {
+  id: string;
+  name?: string;
+  budgetType?: string;
+  budgetScope?: string;
+  budgetEntityName?: string;
+  budgetProductSku?: string;
+  targetAmount: number;
+  consumedAmount: number;
+  preventFurtherUsage?: boolean;
+  user?: string;
+  expiresAt?: string;
+}
+
+/**
+ * Per-user budget state. The org-level budgets endpoint exposes this as either
+ * a `budget_scope === 'user'` row in the main list, or via the `?user=<login>`
+ * query parameter — both produce one row per (budget, user) pair.
+ */
+export interface CopilotBudgetUserState {
+  budgetId: string;
+  login: string;
+  day: string;
+  consumedAmount: number;
+  targetAmount: number;
+}
+
+/** Shape returned by `CopilotBillingFetcher.fetchBudgets`. */
+export interface CopilotBudgetsResult {
+  budgets: CopilotBudget[];
+  userStates: CopilotBudgetUserState[];
+  /** Raw records from the API, kept so callers can persist them unmodified. */
+  raw: RawRecord[];
+}
+
 export interface AgentPullRequest {
   repo: string;
   number: number;
@@ -404,6 +443,45 @@ export function normaliseOrgSettings(orgLogin: string, record: RawRecord): Copil
     platformChat: str(record.platform_chat),
     cli: str(record.cli),
     all,
+  };
+}
+
+/** Normalise one budget row from the org billing budgets endpoint. */
+export function normaliseBudget(record: RawRecord): CopilotBudget | null {
+  const id = str(record.id);
+  if (!id) return null;
+  return {
+    id,
+    name: str(record.name) ?? str(record.budget_entity_name),
+    budgetType: str(record.budget_type),
+    budgetScope: str(record.budget_scope),
+    budgetEntityName: str(record.budget_entity_name),
+    budgetProductSku: str(record.budget_product_sku),
+    targetAmount: num(record.budget_amount ?? record.target_amount),
+    consumedAmount: num(record.consumed_amount),
+    preventFurtherUsage:
+      typeof record.prevent_further_usage === 'boolean' ? record.prevent_further_usage : undefined,
+    user: str(record.user),
+    expiresAt: str(record.expires_at),
+  };
+}
+
+/**
+ * Extract a per-user state row from a budget. Only budgets whose scope is a
+ * single user (or that carry an explicit `user` field) produce a row.
+ */
+export function normaliseBudgetUserState(
+  budget: CopilotBudget,
+  day: string
+): CopilotBudgetUserState | null {
+  const login = budget.user;
+  if (!login) return null;
+  return {
+    budgetId: budget.id,
+    login,
+    day,
+    consumedAmount: budget.consumedAmount,
+    targetAmount: budget.targetAmount,
   };
 }
 

@@ -192,6 +192,20 @@ describe('copilot sync and usage', () => {
     expect((await h.run('sync', ...ENT, '--retention-days', '5')).err).toContain('at least 30');
   });
 
+  it('fetches budgets for org syncs and skips them with --no-budgets', async () => {
+    const h = harness();
+    const first = await h.run('sync', '--org', 'acme');
+    expect(first.code).toBe(0);
+    expect(first.err).toContain('Fetching Copilot budgets');
+    expect(first.out).toContain('budgets 3');
+
+    const h2 = harness();
+    const second = await h2.run('sync', '--org', 'acme', '--no-budgets');
+    expect(second.code).toBe(0);
+    expect(second.err).not.toContain('Fetching Copilot budgets');
+    expect(second.out).toContain('budgets 0');
+  });
+
   it('reports a clear error without credentials', async () => {
     const h = harness();
     h.deps.resolveAuth = () => {

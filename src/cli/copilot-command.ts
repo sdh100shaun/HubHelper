@@ -492,12 +492,14 @@ export function buildCopilotCommand(deps: CopilotCliDeps = defaultDeps()): Comma
     .option('--retention-days <n>', 'Delete per-user rows older than this many days', '400')
     .option('--no-spend', 'Skip spend')
     .option('--no-agent-prs', 'Skip Copilot coding agent PRs')
+    .option('--no-budgets', 'Skip Copilot budgets (org scopes only)')
     .action(
       run(async (ctx) => {
         const opts = ctx.options as CommonOptions & {
           retentionDays: string;
           spend: boolean;
           agentPrs: boolean;
+          budgets: boolean;
         };
         if (!/^\d+$/.test(opts.retentionDays) || Number(opts.retentionDays) < 30) {
           throw new CliError('--retention-days must be a whole number of at least 30');
@@ -512,6 +514,7 @@ export function buildCopilotCommand(deps: CopilotCliDeps = defaultDeps()): Comma
           range,
           includeSpend: opts.spend,
           includeAgentPrs: opts.agentPrs,
+          includeBudgets: opts.budgets,
           retentionDays: Number(opts.retentionDays),
           onProgress: (m) => ctx.progress(m),
         });

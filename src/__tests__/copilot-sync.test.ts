@@ -182,6 +182,91 @@ describe('CopilotBillingFetcher', () => {
     );
     expect(await empty.fetchCostCentres('mega')).toEqual([]);
   });
+
+  it('lists budgets and extracts per-user states from the org endpoint', async () => {
+    const api = createFakeApi();
+    const result = await new CopilotBillingFetcher(api).fetchBudgets({
+      scopeId: 1,
+      scopeKind: 'org',
+      org: 'acme',
+      day: '2026-11-25',
+    });
+    expect(result.budgets.map((b) => b.id)).toEqual(['budget-org', 'budget-alice', 'budget-bob']);
+    // Org-scoped budget contributes no user state; user-scoped budgets do.
+    expect(result.userStates).toEqual([
+      {
+        budgetId: 'budget-alice',
+        login: 'alice',
+        day: '2026-11-25',
+        consumedAmount: 12,
+        targetAmount: 50,
+      },
+      {
+        budgetId: 'budget-bob',
+        login: 'bob',
+        day: '2026-11-25',
+        consumedAmount: 44,
+        targetAmount: 50,
+      },
+    ]);
+    expect(result.raw).toHaveLength(3);
+    expect(api.calls.filter((c) => c.includes('/settings/billing/budgets'))).toHaveLength(1);
+  });
+
+  it('pages through budgets until has_next_page is false', async () => {
+    const pages: Record<number, unknown[]> = {
+      1: Array.from({ length: 100 }, (_, i) => ({
+        id: `b${i}`,
+        budget_scope: 'organization',
+        budget_amount: 10,
+        consumed_amount: 1,
+      })),
+      2: [
+        { id: 'b-last', budget_scope: 'user', user: 'zoe', budget_amount: 5, consumed_amount: 2 },
+      ],
+    };
+    const calls: number[] = [];
+    const api = apiWith(async (_route, params) => {
+      const page = Number(params?.page ?? 1);
+      calls.push(page);
+      const budgets = pages[page] ?? [];
+      return {
+        status: 200,
+        data: { budgets, has_next_page: page === 1 },
+      };
+    });
+    const result = await new CopilotBillingFetcher(api).fetchBudgets({
+      scopeId: 1,
+      scopeKind: 'org',
+      org: 'acme',
+      day: '2026-11-25',
+    });
+    expect(calls).toEqual([1, 2]);
+    expect(result.budgets).toHaveLength(101);
+    expect(result.userStates).toEqual([
+      {
+        budgetId: 'b-last',
+        login: 'zoe',
+        day: '2026-11-25',
+        consumedAmount: 2,
+        targetAmount: 5,
+      },
+    ]);
+  });
+
+  it('rethrows permission errors from the budgets endpoint', async () => {
+    const api = apiWith(async () => {
+      throw Object.assign(new Error('forbidden'), { status: 403 });
+    });
+    await expect(
+      new CopilotBillingFetcher(api).fetchBudgets({
+        scopeId: 1,
+        scopeKind: 'org',
+        org: 'acme',
+        day: '2026-11-25',
+      })
+    ).rejects.toMatchObject({ status: 403 });
+  });
 });
 
 describe('AgentPullRequestFetcher', () => {
@@ -349,9 +434,57 @@ describe('CopilotSyncService', () => {
     expect(summary.orgsAssessed).toEqual(['acme']);
     expect(summary.spendDays).toBe(FIXTURE_DAYS.length);
     expect(summary.agentPrs).toBe(3);
+    expect(summary.budgets).toBe(3);
     expect(summary.warnings).toEqual([]);
     const scopeId = store.getScopeId(ORG)!;
     expect(store.missingDays(scopeId, 'users-1-day', FIXTURE_DAYS)).toEqual(['2026-11-02']);
+    expect(store.listBudgets(scopeId).map((b) => b.id)).toEqual([
+      'budget-alice',
+      'budget-bob',
+      'budget-org',
+    ]);
+    expect(
+      store
+        .listBudgetUserStates(scopeId)
+        .map((s) => s.login)
+        .sort()
+    ).toEqual(['alice', 'bob']);
+  });
+
+  it('skips budgets when includeBudgets is false', async () => {
+    const store = CopilotStore.open(':memory:');
+    const api = createFakeApi();
+    await new CopilotSyncService(api, store, () => FIXTURE_NOW).sync(ORG, {
+      range: FIXTURE_RANGE,
+      includeBudgets: false,
+      includeSpend: false,
+      includeAgentPrs: false,
+    });
+    expect(api.calls.filter((c) => c.includes('/budgets'))).toEqual([]);
+    expect(store.listBudgets(store.getScopeId(ORG)!)).toEqual([]);
+  });
+
+  it('warns on budget sync failure and leaves other data intact', async () => {
+    const store = CopilotStore.open(':memory:');
+    const api = createFakeApi({ budgetsStatus: 403 });
+    const summary = await new CopilotSyncService(api, store, () => FIXTURE_NOW).sync(ORG, {
+      range: { from: '2026-11-20', to: '2026-11-20' },
+      includeAgentPrs: false,
+      includeSpend: false,
+    });
+    expect(summary.budgets).toBe(0);
+    expect(summary.warnings).toContain('Budgets not synced: the token lacks permission');
+  });
+
+  it('skips the budgets endpoint for enterprise scopes', async () => {
+    const store = CopilotStore.open(':memory:');
+    const api = createFakeApi();
+    await new CopilotSyncService(api, store, () => FIXTURE_NOW).sync(ENT, {
+      range: { from: '2026-11-20', to: '2026-11-20' },
+      includeAgentPrs: false,
+      includeSpend: false,
+    });
+    expect(api.calls.filter((c) => c.includes('/budgets'))).toEqual([]);
   });
 
   it('only fetches missing days on a second sync', async () => {
@@ -368,7 +501,11 @@ describe('CopilotSyncService', () => {
       onProgress: (m) => progress.push(m),
     });
     expect(api.calls.filter((c) => c.includes('/metrics/'))).toEqual([]);
-    expect(progress).toEqual(['Fetching seats', 'Fetching Copilot settings for 1 org(s)']);
+    expect(progress).toEqual([
+      'Fetching seats',
+      'Fetching Copilot settings for 1 org(s)',
+      'Fetching Copilot budgets',
+    ]);
   });
 
   it('syncs an enterprise with cost centres and degrades on missing permissions', async () => {
