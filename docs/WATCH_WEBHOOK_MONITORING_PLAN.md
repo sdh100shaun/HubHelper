@@ -5,7 +5,9 @@
 
 ## Context
 
-The existing `watch` command polls an organisation on an interval (see `WATCH_FEATURE_SPEC.md`), and `stream` polls the Events API (see `REALTIME_STREAM_PLAN.md`). This plan extends `watch` to become event-driven, using GitHub App webhooks across multiple organisations.
+The existing `watch` command polls an organisation on an interval (see `WATCH_FEATURE_SPEC.md`), and `stream` polls the Events API (see `REALTIME_STREAM_PLAN.md`). This plan adds an event-driven webhook mode to `watch`, using GitHub App webhooks across multiple organisations.
+
+Webhook mode sits alongside the current polling behaviour as a CLI option rather than replacing it: polling stays the default, and webhook mode is chosen with a flag (for example `hubhelper watch --mode webhook`).
 
 ## Summary
 
@@ -60,7 +62,7 @@ Local mode receives events through HubHelper's own relay, an API Gateway WebSock
 1. The receiver Lambda verifies the webhook signature, then pushes the event to every open connection through the API Gateway management API.
 2. `$connect` and `$disconnect` routes record and remove connection IDs in a DynamoDB table.
 3. The `$connect` route is protected by an IAM or Lambda authoriser, so only approved developers can listen.
-4. `hubhelper watch --local` opens the socket with the developer's AWS credentials and feeds events into the shared core.
+4. `hubhelper watch --mode webhook` opens the socket with the developer's AWS credentials and feeds events into the shared core.
 5. API Gateway drops idle connections after about 10 minutes, so the client sends a heartbeat and reconnects automatically.
 
 ## Events and owner detection
@@ -98,7 +100,7 @@ The work runs in order, each step usable on its own; no dates are set yet.
 
 1. **Core event handler:** signature check, event parsing, owner lookup, normalised alert model, with unit tests from recorded payloads
 2. **Notifiers:** Slack and Teams adapters plus per-organisation routing config
-3. **Local mode:** `hubhelper watch` running the core against events streamed over the WebSocket relay
+3. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged
 4. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (built before local mode, which depends on it)
 5. **Roll-out:** update the GitHub App's event subscriptions, install on each organisation, start with one and widen
 6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
@@ -118,4 +120,4 @@ Open questions:
 - [ ] Should non-owner changes alert too, or stay log-only?
 - [ ] One shared Slack and Teams channel, or one per organisation?
 - [ ] Where does the hosted service run: the existing AWS landing zone account, or a dedicated tooling account?
-- [ ] Does webhook mode replace the current polling `watch`, or sit alongside it as an option?
+- [x] Does webhook mode replace the current polling `watch`? No: it sits alongside it as a CLI option.
