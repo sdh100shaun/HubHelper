@@ -306,6 +306,8 @@ ${snippetSection}`;
         `High volume of security-related PRs detected (${i.details.security_pr_count} PRs). This may indicate an ongoing security incident or a need for additional security review resources.`,
       'contractor-repo-access': (i) =>
         `Contractor ${i.details.contractor_login} (${i.details.contractor_email}) has pull-request activity in ${i.details.full_name}, which is outside their permitted repository list. Review and revoke access if this is not authorised.`,
+      'default-branch-unprotected': (i) =>
+        `${i.description}. Without protection on the default branch, changes can skip review and history can be rewritten.`,
       'copilot-idle-seat': (i) =>
         `A Copilot seat has had no activity for ${i.details.idle_days ?? 'an unknown number of'} days. Reclaim it or check whether the person needs help getting started.`,
       'copilot-public-code-matching': (i) =>

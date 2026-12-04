@@ -11,8 +11,9 @@
 - **RelayListenerPolicy**: a managed policy to attach to developers who may run
   `hubhelper watch --mode webhook`.
 
-The Lambda code lives in `src/hosted/` and is bundled with esbuild by `sam build`. The AWS SDK
-is left out of the bundle because the Node.js Lambda runtime provides it.
+The Lambda code lives in `src/hosted/`. `npm run build:lambda` bundles it with esbuild into
+`dist-lambda/`, together with the policy files the compliance verdict reads; the template deploys that
+directory as it is. The AWS SDK is left out of the bundle because the Node.js Lambda runtime provides it.
 
 ## Before deploying
 
@@ -30,10 +31,17 @@ Write a routing config based on `config/alert-routing.example.yaml`.
 
 ```bash
 npm ci
-sam build --template-file infra/template.yaml
-sam deploy --guided \
-  --parameter-overrides GitHubAppId=<app-id> AlertRoutingYaml="$(cat alert-routing.yaml)"
+npm run build:lambda
+sam deploy --guided --template-file infra/template.yaml --parameter-overrides \
+  GitHubAppId=<app-id> \
+  AlertRoutingYaml="$(cat alert-routing.yaml)"
 ```
+
+No `sam build` step is needed: `dist-lambda/` is already bundled.
+
+Each alert carries a compliance verdict from the `ComplianceProfile` parameter (default
+`policies/branch-protection.yaml`, control HH-GH-021). To check against your own thresholds, edit that
+file before `npm run build:lambda`; set the parameter to an empty string to turn the verdict off.
 
 Then:
 

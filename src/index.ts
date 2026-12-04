@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { config } from 'dotenv';
@@ -125,12 +126,22 @@ async function runWebhookWatch(
     });
   }
 
+  let complianceProfilePath: string | undefined;
+  if (options.compliance === true || options.compliance === 'branch-protection') {
+    complianceProfilePath = join(BUNDLED_POLICIES_DIR, 'branch-protection.yaml');
+  } else if (typeof options.compliance === 'string') {
+    complianceProfilePath = resolveProfilePath(options.compliance, {
+      bundledDir: BUNDLED_POLICIES_DIR,
+    });
+  }
+
   const runner = new WebhookWatchRunner({
     relayUrl,
     authConfig,
     organisations,
     alertOn,
     notifyConfigPath,
+    complianceProfilePath,
     verbose: options.verbose === true,
   });
   const stop = () => runner.stop();
@@ -529,6 +540,10 @@ program
     'Webhook mode: alert routing YAML; also send alerts to Slack and Teams'
   )
   .option('--alert-on <who>', 'Webhook mode: owners or all', 'owners')
+  .option(
+    '--compliance [profile]',
+    'Webhook mode: add a compliance verdict to alerts (default profile: branch-protection)'
+  )
   .option('-t, --token <token>', 'GitHub personal access token')
   .option('-i, --interval <minutes>', 'Check interval in minutes', '60')
   .option(

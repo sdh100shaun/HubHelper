@@ -1,5 +1,6 @@
 import type {
   AlertSeverity,
+  ComplianceVerdict,
   ProtectionAlert,
   ProtectionChange,
   ProtectionTarget,
@@ -90,4 +91,16 @@ function auditLogUrl(org: string, actor: string): string {
 
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A one-line description of a verdict for any channel. */
+export function describeVerdict(verdict: ComplianceVerdict): string {
+  switch (verdict.status) {
+    case 'compliant':
+      return 'Compliant: the repository still meets policy';
+    case 'non-compliant':
+      return `Non-compliant: ${verdict.findings.map((f) => `${f.controlId} ${f.description}`).join('; ')}`;
+    case 'not-assessed':
+      return `Not assessed: ${verdict.reason ?? 'no reason given'}`;
+  }
 }

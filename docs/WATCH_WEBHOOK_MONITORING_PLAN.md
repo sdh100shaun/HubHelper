@@ -1,6 +1,6 @@
 # HubHelper Watch: Org Monitoring Plan
 
-**Status:** In progress (phase 1 implemented; roll-out guide in the docs site)
+**Status:** Implemented (phases 1 and 2); roll-out pending
 **Last Updated:** 2026-12-04
 
 ## Context
@@ -103,7 +103,7 @@ The work runs in order, each step usable on its own; no dates are set yet. Hoste
 3. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (`src/hosted/`, AWS SAM template in `infra/`)
 4. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged (`src/services/webhook-watch.ts`, `src/services/webhooks/relay-client.ts`)
 5. **Roll-out:** update the GitHub App's event subscriptions and permissions, install on each organisation, start with one and widen (runbook: `website/content/docs/features/webhook-monitoring.md`)
-6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
+6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert (control HH-GH-021 and the `branch-protection` profile; `src/services/webhooks/compliance-verdict.ts`)
 
 ## Risks and open questions
 
@@ -139,3 +139,6 @@ Points found while reviewing this plan against the GitHub webhook and API Gatewa
 | The signature must be computed over the raw body; API Gateway may base64-encode it | The handler verifies the exact bytes received; the Lambda decodes `isBase64Encoded` bodies first |
 | GitHub expects a response within 10 seconds | Notifier retries run inside a fixed time budget so the receiver answers in time |
 | API Gateway WebSocket messages are limited to 128 KB and connections last at most 2 hours | Larger events are not relayed (they are still alerted by the hosted receiver); the client reconnects on close as well as idle timeout |
+| The catalog had no control about branch protection, so a policy scan could not judge these changes | Phase 2 adds HH-GH-021 (default branch protection) and a `branch-protection` profile; the verdict reads effective protection from classic rules and active rulesets |
+| A scan of the whole profile needs data (pull requests, workflow runs) that one webhook does not carry | The verdict runs the `branch-protection` profile against one repository's live protection; HH-GH-021 reports "not assessed" where no protection data was collected, so `analyze` is unaffected |
+| Organisation rulesets can affect many repositories | Their verdict is "not assessed"; checking every targeted repository is left for later |

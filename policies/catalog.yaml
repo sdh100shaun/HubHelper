@@ -591,3 +591,38 @@ controls:
     mappings:
       NIST-800-53:
         - SA-9 # External System Services
+
+  # ========================================================================
+  # HH-GH-021: Default Branch Protection
+  # ========================================================================
+  - id: HH-GH-021
+    statement: >
+      The default branch of every repository MUST be protected, by classic
+      branch protection or an active ruleset, so that changes arrive through
+      reviewed pull requests and history cannot be force-pushed or deleted.
+      Rulesets in evaluate mode do not count.
+    family: Change Management
+    evaluator:
+      kind: github.repository
+      detector: default-branch-protection
+    parameter:
+      - id: min_approvals
+        label: Minimum required approving reviews
+        type: number
+        default: 1
+      - id: require_force_push_block
+        label: Force pushes must be blocked
+        type: boolean
+        default: true
+      - id: require_deletion_block
+        label: Branch deletion must be blocked
+        type: boolean
+        default: true
+    default-severity: high
+    mappings:
+      NIST-800-53:
+        - CM-3 # Configuration Change Control
+        - CM-5 # Access Restrictions for Change
+        - SA-10 # Developer Configuration Management
+      CIS-Controls:
+        - "4.1" # Establish and Maintain a Secure Configuration Process

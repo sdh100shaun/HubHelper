@@ -124,6 +124,20 @@ describe('createReceiver', () => {
     );
   });
 
+  it('adds the compliance verdict before alerting', async () => {
+    const { dispatch } = setup();
+    const withVerdict = createReceiver({
+      handler: new WebhookEventHandler({
+        ownerLookup: new OwnerLookup({ getRole: async () => 'admin' }),
+        secret: TEST_WEBHOOK_SECRET,
+      }),
+      dispatcher: { dispatch },
+      verdict: { check: async () => ({ status: 'non-compliant', findings: [] }) },
+    });
+    await withVerdict(httpEvent('branch_protection_rule', 'branch-protection-rule-deleted'));
+    expect(dispatch.mock.calls[0][0].compliance).toEqual({ status: 'non-compliant', findings: [] });
+  });
+
   it('works without a relay and with a missing body', async () => {
     const { receive, dispatch } = setup({ relay: false });
     const ok = await receive(httpEvent('branch_protection_rule', 'branch-protection-rule-deleted'));
@@ -193,7 +207,11 @@ describe('readHostedConfig', () => {
   };
 
   it('applies defaults', () => {
-    expect(readHostedConfig(valid)).toEqual({ ...valid, NOTIFIER_SECRET_PREFIX: 'hubhelper/' });
+    expect(readHostedConfig(valid)).toEqual({
+      ...valid,
+      NOTIFIER_SECRET_PREFIX: 'hubhelper/',
+      COMPLIANCE_PROFILE: 'policies/branch-protection.yaml',
+    });
   });
 
   it('names every problem', () => {

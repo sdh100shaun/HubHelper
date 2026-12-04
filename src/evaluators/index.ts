@@ -24,6 +24,7 @@ export {
   CopilotUnapprovedClientEvaluator,
   CopilotUnapprovedModelEvaluator,
 } from './copilot-evaluators.js';
+export { DefaultBranchProtectionEvaluator } from './default-branch-protection-evaluator.js';
 export { DisabledActionsEvaluator } from './disabled-actions-evaluator.js';
 export { DisabledWorkflowEvaluator } from './disabled-workflow-evaluator.js';
 export { PausedWorkflowEvaluator } from './paused-workflow-evaluator.js';
@@ -36,6 +37,7 @@ export { UnreviewedSecurityPREvaluator } from './unreviewed-security-pr-evaluato
 import './action-failure-evaluator.js';
 import './contractor-repo-access-evaluator.js';
 import './copilot-evaluators.js';
+import './default-branch-protection-evaluator.js';
 import './disabled-actions-evaluator.js';
 import './disabled-workflow-evaluator.js';
 import './paused-workflow-evaluator.js';

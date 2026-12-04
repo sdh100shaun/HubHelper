@@ -40,6 +40,27 @@ export interface Repository {
   archived?: boolean;
   /** Last push to any branch; merging a PR always updates this. */
   pushed_at?: string;
+  default_branch?: string;
+  /**
+   * Effective protection on the default branch. Only collected where a control
+   * needs it (webhook compliance checks); controls report "not assessed" without it.
+   */
+  branch_protection?: BranchProtectionSnapshot;
+}
+
+/** What actually protects a branch, merged from classic protection and active rulesets. */
+export interface BranchProtectionSnapshot {
+  branch: string;
+  /** True when any classic rule or active ruleset applies to the branch. */
+  protected: boolean;
+  /** Highest required approving review count across sources; 0 when PRs are not required. */
+  requiredApprovals: number;
+  /** True when changes must arrive through a pull request. */
+  pullRequestRequired: boolean;
+  forcePushesBlocked: boolean;
+  deletionsBlocked: boolean;
+  /** Where the protection comes from, e.g. `classic` or `ruleset:Protect main`. */
+  sources: string[];
 }
 
 export interface SecurityIssueDetails {
@@ -112,6 +133,7 @@ export interface SecurityIssue {
     | 'repeated_action_failure'
     | 'security-pr-volume'
     | 'contractor-repo-access'
+    | 'default-branch-unprotected'
     | CopilotIssueType;
   severity: 'low' | 'medium' | 'high' | 'critical';
   repository: string;

@@ -39,6 +39,7 @@ export const DetectorTypeSchema = z.enum([
   'repeated-action-failure',
   'security-pr-volume',
   'contractor-repo-access',
+  'default-branch-protection',
   'copilot-idle-seat',
   'copilot-public-code-matching',
   'copilot-unapproved-model',

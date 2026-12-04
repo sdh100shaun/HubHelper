@@ -234,6 +234,7 @@ export class SecurityQueryService {
                 'repeated_action_failure',
                 'security-pr-volume',
                 'contractor-repo-access',
+                'default-branch-unprotected',
                 ...Object.keys(COPILOT_ISSUE_CONTROL_IDS),
               ],
               description: 'Issue type to filter by.',

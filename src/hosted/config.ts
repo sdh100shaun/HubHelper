@@ -12,6 +12,11 @@ const hostedEnvSchema = z.object({
   /** Prefix applied to notifier secret names from the routing config. */
   NOTIFIER_SECRET_PREFIX: z.string().default('hubhelper/'),
   CONNECTIONS_TABLE: z.string().min(1),
+  /**
+   * Policy profile for the phase 2 compliance verdict, relative to the Lambda
+   * package root. An empty value turns the verdict off.
+   */
+  COMPLIANCE_PROFILE: z.string().default('policies/branch-protection.yaml'),
   /** https://{api-id}.execute-api.{region}.amazonaws.com/{stage}; omit to disable the relay. */
   RELAY_ENDPOINT: z.string().url().optional(),
 });

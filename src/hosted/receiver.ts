@@ -1,3 +1,7 @@
+import {
+  type ComplianceVerdictService,
+  withComplianceVerdict,
+} from '../services/webhooks/compliance-verdict.js';
 import type { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import type { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
 import { silentLogger, type WebhookLogger } from '../services/webhooks/types.js';
@@ -7,6 +11,8 @@ import type { HttpApiEvent, HttpApiResult } from './types.js';
 export interface ReceiverDependencies {
   handler: Pick<WebhookEventHandler, 'handle'>;
   dispatcher: Pick<NotificationDispatcher, 'dispatch'>;
+  /** Optional phase 2 check that adds a compliance verdict to each alert. */
+  verdict?: Pick<ComplianceVerdictService, 'check'>;
   /** Optional: without a relay, the receiver only alerts. */
   relay?: Pick<RelayBroadcaster, 'broadcast'>;
   logger?: WebhookLogger;
@@ -53,12 +59,14 @@ export function createReceiver(deps: ReceiverDependencies) {
 
     if (outcome.status === 'alert') {
       tasks.push(
-        deps.dispatcher.dispatch(outcome.alert).then((results) => {
-          const failed = results.filter((r) => !r.ok).length;
-          logger.info(
-            `Alert ${outcome.alert.id} sent to ${results.length - failed}/${results.length} destinations`
-          );
-        })
+        withComplianceVerdict(outcome.alert, change, deps.verdict)
+          .then((alert) => deps.dispatcher.dispatch(alert))
+          .then((results) => {
+            const failed = results.filter((r) => !r.ok).length;
+            logger.info(
+              `Alert ${outcome.alert.id} sent to ${results.length - failed}/${results.length} destinations`
+            );
+          })
       );
     }
 

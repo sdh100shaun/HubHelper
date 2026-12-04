@@ -28,6 +28,12 @@ Parameters:
     Description: >
       Alert routing config as YAML (see config/alert-routing.example.yaml). Lambda environment
       variables are limited to 4 KB in total.
+  ComplianceProfile:
+    Type: String
+    Default: policies/branch-protection.yaml
+    Description: >
+      Policy profile for the compliance verdict on each alert, relative to the Lambda package.
+      Leave empty to turn the verdict off.
   StageName:
     Type: String
     Default: prod
@@ -80,7 +86,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: lambda.webhookHandler
-      CodeUri: ../
+      CodeUri: ../dist-lambda/
       # GitHub abandons a delivery after 10 seconds.
       Timeout: 10
       Environment:
@@ -90,6 +96,7 @@ Resources:
           GITHUB_APP_PRIVATE_KEY_SECRET_ID: !Ref AppPrivateKeySecretName
           NOTIFIER_SECRET_PREFIX: !Ref NotifierSecretPrefix
           ALERT_ROUTING_YAML: !Ref AlertRoutingYaml
+          COMPLIANCE_PROFILE: !Ref ComplianceProfile
           RELAY_ENDPOINT: !Sub https://${RelayWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}
       Policies:
         - DynamoDBCrudPolicy:
@@ -111,18 +118,6 @@ Resources:
             ApiId: !Ref WebhookHttpApi
             Method: POST
             Path: /webhook
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/hosted/lambda.ts]
-        Format: esm
-        OutExtension: [.js=.mjs]
-        Target: es2022
-        Sourcemap: true
-        # The Node.js runtime ships AWS SDK v3.
-        External: ['@aws-sdk/*']
-        Banner:
-          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 
   # ---------------------------------------------------------------------------
   # WebSocket relay for local `hubhelper watch --mode webhook`
@@ -138,61 +133,28 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: lambda.connectHandler
-      CodeUri: ../
+      CodeUri: ../dist-lambda/
       Timeout: 5
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ConnectionsTable
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/hosted/lambda.ts]
-        Format: esm
-        OutExtension: [.js=.mjs]
-        Target: es2022
-        Sourcemap: true
-        External: ['@aws-sdk/*']
-        Banner:
-          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 
   DisconnectFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: lambda.disconnectHandler
-      CodeUri: ../
+      CodeUri: ../dist-lambda/
       Timeout: 5
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ConnectionsTable
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/hosted/lambda.ts]
-        Format: esm
-        OutExtension: [.js=.mjs]
-        Target: es2022
-        Sourcemap: true
-        External: ['@aws-sdk/*']
-        Banner:
-          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 
   MessageFunction:
     Type: AWS::Serverless::Function
     Properties:
       Handler: lambda.messageHandler
-      CodeUri: ../
+      CodeUri: ../dist-lambda/
       Timeout: 5
-    Metadata:
-      BuildMethod: esbuild
-      BuildProperties:
-        EntryPoints: [src/hosted/lambda.ts]
-        Format: esm
-        OutExtension: [.js=.mjs]
-        Target: es2022
-        Sourcemap: true
-        External: ['@aws-sdk/*']
-        Banner:
-          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 
   ConnectIntegration:
     Type: AWS::ApiGatewayV2::Integration

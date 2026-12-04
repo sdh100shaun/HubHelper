@@ -1,5 +1,6 @@
 import { WebhookReporter } from '../reporters/webhook-reporter.js';
 import { type AuthConfig, createInstallationClientFactory } from './github-auth.js';
+import { ComplianceVerdictService, withComplianceVerdict } from './webhooks/compliance-verdict.js';
 import { WebhookEventHandler } from './webhooks/event-handler.js';
 import { NotificationDispatcher } from './webhooks/notifiers/dispatcher.js';
 import { loadAlertRouting } from './webhooks/notifiers/routing.js';
@@ -19,6 +20,8 @@ export interface WebhookWatchConfig {
   organisations: string[];
   /** Overridden by `alert-on` in the routing file when one is given. */
   alertOn: AlertPolicy;
+  /** Policy profile for a compliance verdict on each alert; off when unset. */
+  complianceProfilePath?: string;
   /** Routing config path; when set, alerts are also sent to Slack and Teams. */
   notifyConfigPath?: string;
   verbose: boolean;
@@ -31,6 +34,8 @@ export interface WebhookWatchDependencies {
   createSocket?: WebSocketFactory;
   /** Override the owner lookup's GitHub client factory, e.g. in tests. */
   ownerLookup?: OwnerLookup;
+  /** Override the compliance check, e.g. in tests. */
+  verdict?: ComplianceVerdictService;
 }
 
 /**
@@ -44,6 +49,7 @@ export class WebhookWatchRunner {
   private client?: RelayClient;
   private dispatcher?: NotificationDispatcher;
   private handler?: WebhookEventHandler;
+  private verdict?: ComplianceVerdictService;
   private stopped = false;
 
   constructor(
@@ -68,11 +74,17 @@ export class WebhookWatchRunner {
       });
     }
 
+    const clientFor = createInstallationClientFactory(this.config.authConfig);
     const ownerLookup =
-      this.deps.ownerLookup ??
-      new OwnerLookup(
-        new OctokitMembershipClient(createInstallationClientFactory(this.config.authConfig))
-      );
+      this.deps.ownerLookup ?? new OwnerLookup(new OctokitMembershipClient(clientFor));
+    if (this.config.complianceProfilePath) {
+      this.verdict =
+        this.deps.verdict ??
+        new ComplianceVerdictService({
+          clientFor,
+          profilePath: this.config.complianceProfilePath,
+        });
+    }
 
     // The relay is reached over TLS with IAM authorisation and only carries
     // deliveries the hosted receiver has verified, so it is a trusted source.
@@ -82,7 +94,8 @@ export class WebhookWatchRunner {
       parseRelayUrl(this.config.relayUrl).url.host,
       this.config.organisations,
       alertOn,
-      this.config.notifyConfigPath
+      this.config.notifyConfigPath,
+      this.config.complianceProfilePath
     );
 
     // Stopped (Ctrl-C) while the routing config was loading.
@@ -118,8 +131,15 @@ export class WebhookWatchRunner {
     });
 
     if (outcome.status === 'alert') {
-      const deliveries = this.dispatcher ? await this.dispatcher.dispatch(outcome.alert) : [];
-      this.reporter.printAlert(outcome.alert, deliveries);
+      // Locally there is no delivery deadline, so the check may take as long as it needs.
+      const alert = await withComplianceVerdict(
+        outcome.alert,
+        outcome.change,
+        this.verdict,
+        30_000
+      );
+      const deliveries = this.dispatcher ? await this.dispatcher.dispatch(alert) : [];
+      this.reporter.printAlert(alert, deliveries);
     } else if (outcome.status === 'logged') {
       this.reporter.printLogged(outcome.change, outcome.role);
     } else {
