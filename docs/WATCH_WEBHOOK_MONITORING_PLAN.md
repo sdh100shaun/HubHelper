@@ -1,0 +1,121 @@
+# HubHelper Watch: Org Monitoring Plan
+
+**Status:** Planned
+**Last Updated:** 2026-12-04
+
+## Context
+
+The existing `watch` command polls an organisation on an interval (see `WATCH_FEATURE_SPEC.md`), and `stream` polls the Events API (see `REALTIME_STREAM_PLAN.md`). This plan extends `watch` to become event-driven, using GitHub App webhooks across multiple organisations.
+
+## Summary
+
+HubHelper gains a `watch` command that turns it from a point-in-time compliance scanner into a continuous monitor across multiple GitHub organisations. It listens to GitHub webhooks, spots changes to settings such as branch protection made by organisation owners, and alerts the team in Slack and Microsoft Teams.
+
+Goals:
+
+- Know within minutes when an organisation owner changes branch protection or rulesets, in any monitored organisation
+- Reuse the existing GitHub App authentication, so one app installed per organisation covers everything
+- Run the same logic as a hosted service and as a local CLI process
+- Lay the groundwork for phase 2, where each change is checked against HubHelper policy
+
+## Scope
+
+Delivery is split into two phases, so alerts arrive early and compliance checking builds on a working event pipeline.
+
+| Phase | Delivers | Out of scope |
+| --- | --- | --- |
+| 1. Alerts | Alert in Slack and Teams when an organisation owner changes branch protection or rulesets | Judging whether the change breaks policy |
+| 2. Compliance | Re-run the HubHelper policy scan on the affected repository and say whether the change broke compliance | Automatic remediation |
+
+Phase 2 reuses the existing scanner, aimed at the single repository that changed rather than the whole organisation.
+
+## Architecture
+
+Both modes feed the same event-handling core, so behaviour is identical on a laptop and in production.
+
+```mermaid
+flowchart TD
+  orgs["GitHub organisations<br/>HubHelper GitHub App installed on each, one webhook"]
+  hosted["Hosted mode<br/>API Gateway + Lambda"]
+  local["Local mode<br/>hubhelper watch via WebSocket"]
+  core["Shared core<br/>Verify signature · parse event · owner check · build alert"]
+  slack["Slack<br/>Block Kit message"]
+  teams["Microsoft Teams<br/>Adaptive Card"]
+  phase2["Phase 2 scan<br/>HubHelper policy check"]
+  orgs --> hosted
+  orgs --> local
+  hosted --> core
+  local --> core
+  core --> slack
+  core --> teams
+  core -.-> phase2
+```
+
+The dashed link is phase 2, added later without changing the entry points or notifiers.
+
+## Local relay
+
+Local mode receives events through HubHelper's own relay, an API Gateway WebSocket fed by the hosted receiver, so GitHub events never pass through third-party services such as smee.io.
+
+1. The receiver Lambda verifies the webhook signature, then pushes the event to every open connection through the API Gateway management API.
+2. `$connect` and `$disconnect` routes record and remove connection IDs in a DynamoDB table.
+3. The `$connect` route is protected by an IAM or Lambda authoriser, so only approved developers can listen.
+4. `hubhelper watch --local` opens the socket with the developer's AWS credentials and feeds events into the shared core.
+5. API Gateway drops idle connections after about 10 minutes, so the client sends a heartbeat and reconnects automatically.
+
+## Events and owner detection
+
+The GitHub App subscribes to the events below, and every payload's `sender` is checked against that organisation's membership role.
+
+| Event | Actions of interest | Why |
+| --- | --- | --- |
+| `branch_protection_rule` | created, edited, deleted | Classic branch protection changes |
+| `repository_ruleset` | created, edited, deleted | Repository and organisation rulesets |
+| `branch_protection_configuration` | enabled, disabled | Protection switched on or off for a repository |
+
+Owner check:
+
+1. Verify the `X-Hub-Signature-256` header against the app's webhook secret; reject anything that fails.
+2. Read `organization.login` and `sender.login` from the payload.
+3. Look up the sender's role in that organisation via the membership API; `admin` means owner.
+4. Cache roles for a short period to stay well inside API rate limits.
+5. Owner change → raise an alert; other senders → log only (configurable later).
+
+## Alerting to Slack and Teams
+
+One normalised alert is built per event, then sent through a notifier per channel, so adding a channel later means adding one adapter.
+
+- **Alert content:** organisation, repository, branch or ruleset name, action, who made the change, time, and a link to the setting or audit log
+- **Slack:** incoming webhook with a Block Kit message
+- **Teams:** Workflows webhook with an Adaptive Card set up per channel from the post-when-a-webhook-request-is-received template; M365 admins may need to allow Workflows for the team (the older Office 365 connectors are being retired)
+- **Routing:** config maps each organisation to its Slack and Teams destinations
+- **Secrets:** webhook URLs and the app private key held in a secrets store, never in config files
+- **Failures:** retry with backoff; a failed send is logged and never blocks the other channel
+
+## Delivery plan
+
+The work runs in order, each step usable on its own; no dates are set yet.
+
+1. **Core event handler:** signature check, event parsing, owner lookup, normalised alert model, with unit tests from recorded payloads
+2. **Notifiers:** Slack and Teams adapters plus per-organisation routing config
+3. **Local mode:** `hubhelper watch` running the core against events streamed over the WebSocket relay
+4. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (built before local mode, which depends on it)
+5. **Roll-out:** update the GitHub App's event subscriptions, install on each organisation, start with one and widen
+6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
+
+## Risks and open questions
+
+| Risk | Mitigation |
+| --- | --- |
+| Missed webhooks during an outage | Check GitHub's recent-deliveries list and redeliver failures; a periodic catch-up scan in phase 2 |
+| Alert noise from routine owner work | Start with owners only, add filters or quiet hours if volume is high |
+| Spoofed requests to the public endpoint | Mandatory signature verification; drop unsigned requests |
+| API rate limits across many organisations | Short-lived role cache and installation tokens per organisation |
+
+Open questions:
+
+- [ ] Who may connect to the local relay, and how is that access granted?
+- [ ] Should non-owner changes alert too, or stay log-only?
+- [ ] One shared Slack and Teams channel, or one per organisation?
+- [ ] Where does the hosted service run: the existing AWS landing zone account, or a dedicated tooling account?
+- [ ] Does webhook mode replace the current polling `watch`, or sit alongside it as an option?
