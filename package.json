@@ -13,6 +13,7 @@
   "files": [
     "dist",
     "policies/*.yaml",
+    "config/*.example.yaml",
     "README.md",
     "LICENSE"
   ],

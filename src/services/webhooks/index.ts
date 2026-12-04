@@ -1,6 +1,7 @@
 export { buildProtectionAlert, describeRole } from './alert-builder.js';
 export { WebhookEventHandler, type WebhookEventHandlerOptions } from './event-handler.js';
 export { type ParseResult, parseProtectionEvent } from './event-parser.js';
+export * from './notifiers/index.js';
 export {
   type ClientForInstallation,
   type MembershipClient,
