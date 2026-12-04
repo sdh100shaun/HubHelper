@@ -33,11 +33,4 @@ export interface WebSocketResult {
   body?: string;
 }
 
-/** Message the relay pushes to each listening `hubhelper watch --mode webhook` client. */
-export interface RelayMessage {
-  type: 'webhook';
-  deliveryId: string;
-  event: string;
-  /** The raw request body GitHub sent, already verified by the receiver. */
-  body: string;
-}
+export type { RelayMessage } from '../services/webhooks/relay-protocol.js';

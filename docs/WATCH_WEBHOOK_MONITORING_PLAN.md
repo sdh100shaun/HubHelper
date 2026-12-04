@@ -1,6 +1,6 @@
 # HubHelper Watch: Org Monitoring Plan
 
-**Status:** In progress (phase 1, steps 1–3 implemented)
+**Status:** In progress (phase 1, steps 1–4 implemented)
 **Last Updated:** 2026-12-04
 
 ## Context
@@ -101,7 +101,7 @@ The work runs in order, each step usable on its own; no dates are set yet. Hoste
 1. **Core event handler:** signature check, event parsing, owner lookup, normalised alert model, with unit tests from recorded payloads (`src/services/webhooks/`)
 2. **Notifiers:** Slack and Teams adapters plus per-organisation routing config (`src/services/webhooks/notifiers/`, example in `config/alert-routing.example.yaml`)
 3. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (`src/hosted/`, AWS SAM template in `infra/`)
-4. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged
+4. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged (`src/services/webhook-watch.ts`, `src/services/webhooks/relay-client.ts`)
 5. **Roll-out:** update the GitHub App's event subscriptions and permissions, install on each organisation, start with one and widen
 6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
 
