@@ -337,6 +337,21 @@ npm run dev copilot report --org myorg --anonymise --output copilot.html
 
 See the [Copilot Insights guide](https://sdh100shaun.github.io/HubHelper/docs/features/copilot-insights/) for permissions, data quality notes and the database schema.
 
+### `watch --mode webhook`
+
+Alert Slack and Microsoft Teams within seconds when an organisation owner changes branch protection or
+rulesets, in every organisation where the HubHelper GitHub App is installed. A hosted receiver
+(`infra/template.yaml`) does the alerting; developers can listen locally through its relay:
+
+```bash
+export HUBHELPER_RELAY_URL=wss://<id>.execute-api.<region>.amazonaws.com/prod
+hubhelper watch --mode webhook --org example-org --verbose
+```
+
+`watch` without `--mode` keeps polling on an interval as before. See the
+[Webhook Org Monitoring guide](https://sdh100shaun.github.io/HubHelper/docs/features/webhook-monitoring/) for
+the GitHub App settings, deployment, alert routing and roll-out.
+
 ### Policy Profiles
 
 HubHelper uses YAML-based policy profiles to define security controls:
