@@ -1,6 +1,6 @@
 # HubHelper Watch: Org Monitoring Plan
 
-**Status:** Planned
+**Status:** In progress (phase 1, step 1 implemented)
 **Last Updated:** 2026-12-04
 
 ## Context
@@ -96,13 +96,13 @@ One normalised alert is built per event, then sent through a notifier per channe
 
 ## Delivery plan
 
-The work runs in order, each step usable on its own; no dates are set yet.
+The work runs in order, each step usable on its own; no dates are set yet. Hosted mode comes before local mode because the local client listens on the relay that hosted mode deploys.
 
-1. **Core event handler:** signature check, event parsing, owner lookup, normalised alert model, with unit tests from recorded payloads
+1. **Core event handler:** signature check, event parsing, owner lookup, normalised alert model, with unit tests from recorded payloads (`src/services/webhooks/`)
 2. **Notifiers:** Slack and Teams adapters plus per-organisation routing config
-3. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged
-4. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (built before local mode, which depends on it)
-5. **Roll-out:** update the GitHub App's event subscriptions, install on each organisation, start with one and widen
+3. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code
+4. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged
+5. **Roll-out:** update the GitHub App's event subscriptions and permissions, install on each organisation, start with one and widen
 6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
 
 ## Risks and open questions
@@ -121,3 +121,21 @@ Open questions:
 - [ ] One shared Slack and Teams channel, or one per organisation?
 - [ ] Where does the hosted service run: the existing AWS landing zone account, or a dedicated tooling account?
 - [x] Does webhook mode replace the current polling `watch`? No: it sits alongside it as a CLI option.
+
+## Review notes
+
+Points found while reviewing this plan against the GitHub webhook and API Gateway documentation, and how the implementation handles them.
+
+| Finding | Resolution |
+| --- | --- |
+| Local mode (step 3) depended on hosted mode (step 4) but was listed first | Steps reordered: hosted mode is step 3, local mode step 4 |
+| The app needs permissions the plan did not list | Repository **Administration: read** (all three events), organisation **Administration: read** (organisation rulesets) and organisation **Members: read** (owner lookup); recorded in the roll-out step |
+| `auth-app` is configured with one installation, but one app on several organisations has one installation each | Webhook payloads carry `installation.id`; `createInstallationClientFactory` builds and caches a client per installation |
+| Organisation rulesets arrive on `repository_ruleset` with no `repository` | The parser marks them organisation scoped and links to the organisation ruleset page |
+| The membership API also returns pending invitations, with the role the person was invited to | Only `state: active` counts; pending is treated as not a member |
+| Bots and apps are never members, and a failed lookup must not hide an owner | `Bot` senders are classed without an API call; a failed lookup returns `unknown`, which alerts and is not cached |
+| Enterprise owners who are not organisation members return 404 and would only be logged | Covered by the existing open question on non-owner changes; `alertOn: all` alerts on every sender |
+| GitHub redelivers failed deliveries and operators can redeliver by hand | Deliveries are de-duplicated on `X-GitHub-Delivery` |
+| The signature must be computed over the raw body; API Gateway may base64-encode it | The handler verifies the exact bytes received; the Lambda decodes `isBase64Encoded` bodies first |
+| GitHub expects a response within 10 seconds | Notifier retries run inside a fixed time budget so the receiver answers in time |
+| API Gateway WebSocket messages are limited to 128 KB and connections last at most 2 hours | Larger events are not relayed (they are still alerted by the hosted receiver); the client reconnects on close as well as idle timeout |
