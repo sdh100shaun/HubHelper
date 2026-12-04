@@ -13,3 +13,6 @@ test-results/
 
 # Weekly HubHelper reports (scripts/weekly-analyze.sh)
 reports/weekly/
+
+# AWS SAM build output
+.aws-sam/

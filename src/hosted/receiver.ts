@@ -1,0 +1,85 @@
+import type { WebhookEventHandler } from '../services/webhooks/event-handler.js';
+import type { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
+import { silentLogger, type WebhookLogger } from '../services/webhooks/types.js';
+import type { RelayBroadcaster } from './relay-broadcaster.js';
+import type { HttpApiEvent, HttpApiResult } from './types.js';
+
+export interface ReceiverDependencies {
+  handler: Pick<WebhookEventHandler, 'handle'>;
+  dispatcher: Pick<NotificationDispatcher, 'dispatch'>;
+  /** Optional: without a relay, the receiver only alerts. */
+  relay?: Pick<RelayBroadcaster, 'broadcast'>;
+  logger?: WebhookLogger;
+}
+
+function respond(statusCode: number, message: string): HttpApiResult {
+  return {
+    statusCode,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  };
+}
+
+/**
+ * The hosted webhook endpoint: verify and classify the delivery with the shared
+ * core, alert Slack and Teams for owner changes, and relay monitored events to
+ * local listeners.
+ *
+ * Accepted deliveries get 202 even when a notifier fails, because GitHub
+ * redelivering would not fix a Slack or Teams outage; failures are logged.
+ */
+export function createReceiver(deps: ReceiverDependencies) {
+  const logger = deps.logger ?? silentLogger;
+
+  return async (event: HttpApiEvent): Promise<HttpApiResult> => {
+    // HTTP APIs base64-encode bodies they consider binary; the signature is over the decoded bytes.
+    const rawBody = event.isBase64Encoded
+      ? Buffer.from(event.body ?? '', 'base64')
+      : (event.body ?? '');
+
+    const outcome = await deps.handler.handle({ headers: event.headers ?? {}, rawBody });
+
+    switch (outcome.status) {
+      case 'rejected':
+        return respond(outcome.reason === 'invalid signature' ? 401 : 400, outcome.reason);
+      case 'ignored':
+        return respond(202, `ignored: ${outcome.reason}`);
+      case 'duplicate':
+        return respond(202, 'duplicate delivery');
+    }
+
+    const { change } = outcome;
+    const tasks: Promise<unknown>[] = [];
+
+    if (outcome.status === 'alert') {
+      tasks.push(
+        deps.dispatcher.dispatch(outcome.alert).then((results) => {
+          const failed = results.filter((r) => !r.ok).length;
+          logger.info(
+            `Alert ${outcome.alert.id} sent to ${results.length - failed}/${results.length} destinations`
+          );
+        })
+      );
+    }
+
+    if (deps.relay) {
+      tasks.push(
+        deps.relay.broadcast({
+          type: 'webhook',
+          deliveryId: change.deliveryId,
+          event: change.event,
+          body: rawBody.toString(),
+        })
+      );
+    }
+
+    const settled = await Promise.allSettled(tasks);
+    for (const result of settled) {
+      if (result.status === 'rejected') {
+        logger.warn(`Delivery ${change.deliveryId}: ${(result.reason as Error).message}`);
+      }
+    }
+
+    return respond(202, outcome.status === 'alert' ? 'alerted' : 'logged');
+  };
+}
