@@ -12,9 +12,9 @@ import {
 const mockStop = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 const mockDisconnect = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 // biome-ignore lint/suspicious/noExplicitAny: test mock needs flexible return type
-const mockSendAndWait = jest.fn() as jest.Mock<any>;
+const mockSendAndWait = jest.fn<(...args: any[]) => any>();
 // biome-ignore lint/suspicious/noExplicitAny: test mock needs flexible return type
-const mockCreateSession = jest.fn() as jest.Mock<any>;
+const mockCreateSession = jest.fn<(...args: any[]) => any>();
 const mockStart = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
 
 jest.mock('@github/copilot-sdk', () => ({
