@@ -1,8 +1,14 @@
 import { PostToConnectionCommand } from '@aws-sdk/client-apigatewaymanagementapi';
-import { DeleteItemCommand, PutItemCommand, ScanCommand } from '@aws-sdk/client-dynamodb';
+import {
+  DeleteItemCommand,
+  GetItemCommand,
+  PutItemCommand,
+  ScanCommand,
+} from '@aws-sdk/client-dynamodb';
 import { GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { describe, expect, it, jest } from '@jest/globals';
 import { type ConnectionStore, DynamoConnectionStore } from '../hosted/connection-store.js';
+import { DynamoDeliveryLedger } from '../hosted/delivery-ledger.js';
 import { MAX_RELAY_MESSAGE_BYTES, RelayBroadcaster } from '../hosted/relay-broadcaster.js';
 import { SecretsManagerResolver } from '../hosted/secrets-manager-resolver.js';
 import type { WebhookLogger } from '../services/webhooks/types.js';
@@ -73,6 +79,42 @@ describe('DynamoConnectionStore', () => {
   it('handles an empty table', async () => {
     const { client } = fakeClient(() => ({}));
     await expect(new DynamoConnectionStore(client, 'conns').list()).resolves.toEqual([]);
+  });
+});
+
+describe('DynamoDeliveryLedger', () => {
+  const NOW = 1_700_000_000_000;
+
+  it('reads a delivery with a consistent read', async () => {
+    const { client, send } = fakeClient(() => ({ Item: { deliveryId: { S: 'd1' } } }));
+    await expect(new DynamoDeliveryLedger(client, 'deliveries').seen('d1')).resolves.toBe(true);
+    const command = send.mock.calls[0][0];
+    expect(command).toBeInstanceOf(GetItemCommand);
+    expect(command.input).toEqual({
+      TableName: 'deliveries',
+      Key: { deliveryId: { S: 'd1' } },
+      ConsistentRead: true,
+    });
+  });
+
+  it('reports an unknown delivery as unseen', async () => {
+    const { client } = fakeClient(() => ({}));
+    await expect(new DynamoDeliveryLedger(client, 'deliveries').seen('d2')).resolves.toBe(false);
+  });
+
+  it('records a delivery with a four-day TTL', async () => {
+    const { client, send } = fakeClient();
+    await new DynamoDeliveryLedger(client, 'deliveries', () => NOW).record('d1');
+    const command = send.mock.calls[0][0];
+    expect(command).toBeInstanceOf(PutItemCommand);
+    expect(command.input).toEqual({
+      TableName: 'deliveries',
+      Item: {
+        deliveryId: { S: 'd1' },
+        handledAt: { N: '1700000000' },
+        expiresAt: { N: String(1_700_000_000 + 4 * 24 * 60 * 60) },
+      },
+    });
   });
 });
 
