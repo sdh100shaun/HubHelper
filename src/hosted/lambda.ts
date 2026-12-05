@@ -66,7 +66,10 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
 
   return createReceiver({
     handler: new WebhookEventHandler({
-      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor)),
+      // GitHub waits 10 s for a response, so every network call here is bounded:
+      // a slow lookup counts as unknown (which alerts), and each Slack or Teams
+      // request gets 2.5 s, with retries only while one more still fits.
+      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor), { timeoutMs: 1_000 }),
       secret: webhookSecret,
       alertOn: routing['alert-on'],
       logger: cloudWatchLogger,
@@ -74,6 +77,7 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     dispatcher: new NotificationDispatcher({
       routing,
       secrets: notifierSecrets,
+      httpTimeoutMs: 2_500,
       logger: cloudWatchLogger,
     }),
     relay,

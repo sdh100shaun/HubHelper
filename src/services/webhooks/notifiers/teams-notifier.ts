@@ -63,7 +63,8 @@ export class TeamsNotifier implements AlertNotifier {
   constructor(
     readonly destination: string,
     private readonly webhookUrl: string,
-    private readonly fetchImpl?: FetchLike
+    private readonly fetchImpl?: FetchLike,
+    private readonly timeoutMs?: number
   ) {
     if (!webhookUrl.startsWith('https://')) {
       throw new Error(`Teams destination "${destination}" must use an https:// Workflows URL`);
@@ -71,6 +72,12 @@ export class TeamsNotifier implements AlertNotifier {
   }
 
   send(alert: ProtectionAlert): Promise<void> {
-    return postJson('Teams', this.webhookUrl, buildTeamsMessage(alert), this.fetchImpl);
+    return postJson(
+      'Teams',
+      this.webhookUrl,
+      buildTeamsMessage(alert),
+      this.fetchImpl,
+      this.timeoutMs
+    );
   }
 }

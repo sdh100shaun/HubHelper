@@ -127,6 +127,21 @@ describe('postJson', () => {
   });
 });
 
+describe('notifier request timeouts', () => {
+  it.each([
+    ['Slack', (fetchImpl: FetchLike) => new SlackNotifier('sec', SLACK_URL, fetchImpl, 1234)],
+    ['Teams', (fetchImpl: FetchLike) => new TeamsNotifier('sec', TEAMS_URL, fetchImpl, 1234)],
+  ])('%s passes its timeout to the request', async (_name, create) => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    try {
+      await create(fakeFetch(200)).send(sampleAlert());
+      expect(timeout).toHaveBeenCalledWith(1234);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+});
+
 describe('withRetry', () => {
   const noSleep = jest.fn(async (_ms: number) => {});
 
@@ -186,6 +201,41 @@ describe('withRetry', () => {
       withRetry(operation, { attempts: 5, baseDelayMs: 600, budgetMs: 1000, sleep: noSleep })
     ).rejects.toThrow();
     // 600 ms fits in the budget; the next 1200 ms delay does not.
+    expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops when the next delay plus one attempt would overrun the budget', async () => {
+    const operation = jest.fn(async () => {
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        attempts: 5,
+        baseDelayMs: 100,
+        budgetMs: 1000,
+        attemptTimeoutMs: 950,
+        sleep: noSleep,
+        now: () => 0,
+      })
+    ).rejects.toThrow();
+    // A 100 ms delay fits on its own, but not with a 950 ms attempt after it.
+    expect(operation).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries when the delay and one attempt fit in the budget', async () => {
+    const operation = jest.fn(async () => {
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        attempts: 2,
+        baseDelayMs: 100,
+        budgetMs: 1000,
+        attemptTimeoutMs: 900,
+        sleep: noSleep,
+        now: () => 0,
+      })
+    ).rejects.toThrow();
     expect(operation).toHaveBeenCalledTimes(2);
   });
 
