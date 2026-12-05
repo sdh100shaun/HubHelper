@@ -56,7 +56,7 @@ with the `branch-protection` profile.
 | --- | --- |
 | Compliant | Every control in the profile passes |
 | Non-compliant | Lists each failing control, for example `HH-GH-021 Default branch "main" of acme/api: deletion allowed` |
-| Not assessed | The change was organisation-wide, the check failed, or it took longer than 2.5 seconds in hosted mode |
+| Not assessed | The change was organisation-wide, the profile has controls that need more than branch protection data, the check failed, or it took longer than 2.5 seconds in hosted mode |
 
 The profile includes control **HH-GH-021 Default branch protection**: pull requests with at least one
 approval, and force pushes and deletion blocked. Tailor it in `policies/branch-protection.yaml`:
@@ -72,6 +72,10 @@ tailoring:
 
 Organisation rulesets are reported as not assessed, because they can apply to many repositories at
 once.
+
+Only branch protection controls (currently HH-GH-021) can give a verdict, because an alert fetches
+only the default branch's protection. A profile with other controls, such as `default`, is reported
+as not assessed rather than compliant.
 
 ## Set up the GitHub App
 

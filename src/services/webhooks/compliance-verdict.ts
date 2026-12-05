@@ -6,6 +6,13 @@ import type { ComplianceVerdict, ProtectionAlert, ProtectionChange } from './typ
 
 export type { ComplianceFinding, ComplianceVerdict } from './types.js';
 
+/**
+ * Controls a verdict can assess. The webhook path fetches only the default
+ * branch's protection, so any other control would see missing or placeholder
+ * data (no workflows, no pull requests) and could pass when it should not.
+ */
+export const VERDICT_CONTROL_IDS: ReadonlySet<string> = new Set(['HH-GH-021']);
+
 /** The engine methods the verdict needs; lets tests substitute the engine. */
 export interface VerdictEngine {
   loadPolicy(profilePath: string): Promise<void>;
@@ -62,10 +69,19 @@ export class ComplianceVerdictService {
           controlId: getControlId(issue.type),
           severity: issue.severity,
           description: issue.description,
-        }));
+        }))
+        .filter((finding) => VERDICT_CONTROL_IDS.has(finding.controlId));
+      const unsupported = result.policy.controls
+        .filter((control) => control.state !== 'disabled' && !VERDICT_CONTROL_IDS.has(control.id))
+        .map((control) => control.id);
       const assessed = result.statistics.controlsEvaluated - result.notAssessedControlIds.length;
 
       if (findings.length > 0) return { status: 'non-compliant', findings };
+      if (unsupported.length > 0) {
+        return notAssessed(
+          `the profile includes controls a protection change cannot assess: ${unsupported.join(', ')}`
+        );
+      }
       if (assessed === 0) return notAssessed('no control in the profile could assess the change');
       return { status: 'compliant', findings: [] };
     } catch (error) {
