@@ -62,6 +62,7 @@ routes:
     destinations: [s]
 `,
   CONNECTIONS_TABLE: 'conns',
+  DELIVERIES_TABLE: 'deliveries',
   RELAY_ENDPOINT: 'https://abc.execute-api.eu-west-2.amazonaws.com/prod',
 };
 
@@ -111,6 +112,11 @@ describe('hosted Lambda entry points', () => {
     expect(relayEndpoints).toEqual([ENV.RELAY_ENDPOINT]);
     expect(relaySend).toHaveBeenCalledTimes(1);
     expect(stdout).toHaveBeenCalledWith(expect.stringContaining('sent to 1/1 destinations'));
+    // The delivery is checked against, then recorded in, the shared ledger.
+    const tables = dynamoSend.mock.calls.map(
+      (call) => (call[0] as { input: { TableName: string } }).input.TableName
+    );
+    expect(tables.filter((table) => table === 'deliveries')).toHaveLength(2);
 
     // Warm invocations reuse the receiver.
     const second = await webhookHandler({ ...httpEvent(), headers: { ...httpEvent().headers } });

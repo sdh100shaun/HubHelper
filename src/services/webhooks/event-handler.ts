@@ -4,6 +4,7 @@ import type { OwnerLookup } from './owner-lookup.js';
 import { verifyWebhookSignature } from './signature.js';
 import {
   type AlertPolicy,
+  type DeliveryLedger,
   type HandleOutcome,
   type SenderRole,
   silentLogger,
@@ -26,6 +27,11 @@ export interface WebhookEventHandlerOptions {
   alertOn?: AlertPolicy;
   /** How many delivery IDs to remember for de-duplicating redeliveries. Default 1000. */
   dedupeWindow?: number;
+  /**
+   * Deliveries handled by any instance. The in-memory window only covers this
+   * instance; the ledger catches redeliveries that reach another one.
+   */
+  ledger?: Pick<DeliveryLedger, 'seen'>;
   logger?: WebhookLogger;
   now?: () => Date;
 }
@@ -41,6 +47,7 @@ export class WebhookEventHandler {
   private readonly trustedSource: boolean;
   private readonly alertOn: AlertPolicy;
   private readonly dedupeWindow: number;
+  private readonly ledger?: Pick<DeliveryLedger, 'seen'>;
   private readonly logger: WebhookLogger;
   private readonly now: () => Date;
   private readonly seenDeliveries = new Set<string>();
@@ -56,6 +63,7 @@ export class WebhookEventHandler {
     this.trustedSource = options.trustedSource ?? false;
     this.alertOn = options.alertOn ?? 'owners';
     this.dedupeWindow = Math.max(1, options.dedupeWindow ?? 1000);
+    this.ledger = options.ledger;
     this.logger = options.logger ?? silentLogger;
     this.now = options.now ?? (() => new Date());
   }
@@ -92,7 +100,7 @@ export class WebhookEventHandler {
     }
 
     // GitHub redelivers on failure and operators can redeliver by hand.
-    if (!this.remember(deliveryId)) {
+    if (!this.remember(deliveryId) || (await this.seenElsewhere(deliveryId))) {
       return { status: 'duplicate', deliveryId };
     }
 
@@ -112,6 +120,27 @@ export class WebhookEventHandler {
     }
 
     return { status: 'alert', change, role, alert: buildProtectionAlert(change, role) };
+  }
+
+  /**
+   * Forget a delivery so a redelivery is handled again, e.g. because every
+   * alert destination failed the first time.
+   */
+  forget(deliveryId: string): void {
+    this.seenDeliveries.delete(deliveryId);
+  }
+
+  private async seenElsewhere(deliveryId: string): Promise<boolean> {
+    if (!this.ledger) return false;
+    try {
+      return await this.ledger.seen(deliveryId);
+    } catch (error) {
+      // A missed duplicate costs one extra alert; a missed alert costs more.
+      this.logger.warn(
+        `Could not check delivery ${deliveryId} for duplicates: ${(error as Error).message}`
+      );
+      return false;
+    }
   }
 
   private shouldAlert(role: SenderRole): boolean {

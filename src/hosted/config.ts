@@ -12,6 +12,8 @@ const hostedEnvSchema = z.object({
   /** Prefix applied to notifier secret names from the routing config. */
   NOTIFIER_SECRET_PREFIX: z.string().default('hubhelper/'),
   CONNECTIONS_TABLE: z.string().min(1),
+  /** Table of handled delivery IDs; omit to de-duplicate per instance only. */
+  DELIVERIES_TABLE: z.string().min(1).optional(),
   /** https://{api-id}.execute-api.{region}.amazonaws.com/{stage}; omit to disable the relay. */
   RELAY_ENDPOINT: z.string().url().optional(),
 });
