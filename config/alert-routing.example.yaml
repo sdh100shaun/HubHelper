@@ -1,0 +1,24 @@
+# Alert routing for `hubhelper watch --mode webhook` and the hosted receiver.
+#
+# Webhook URLs are secrets: this file names the secret that holds each one
+# (an environment variable locally, a Secrets Manager secret when hosted).
+version: 1
+
+# Which senders raise an alert: `owners` (organisation owners only) or `all`.
+alert-on: owners
+
+destinations:
+  security-slack:
+    type: slack
+    webhook-url-secret: HUBHELPER_SLACK_SECURITY_WEBHOOK_URL
+  security-teams:
+    type: teams
+    webhook-url-secret: HUBHELPER_TEAMS_SECURITY_WEBHOOK_URL
+
+routes:
+  # Named organisations go to every destination listed for them.
+  - organisations: [example-org]
+    destinations: [security-slack, security-teams]
+  # `*` catches organisations that no other route names.
+  - organisations: ["*"]
+    destinations: [security-slack]
