@@ -40,6 +40,8 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:chromium": "playwright test --project=chromium",
     "test:e2e:report": "playwright show-report",
+    "test:regression": "playwright test --project=regression-node --project=chromium",
+    "test:regression:node": "playwright test --project=regression-node",
     "test:all": "npm test && npm run test:e2e",
     "prepack": "npm run lint && npm run build",
     "docs:validate": "cd website && npm run validate"

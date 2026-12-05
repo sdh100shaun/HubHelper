@@ -20,11 +20,14 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 2 : undefined,
+  // Tests are isolated (temp dirs, no shared state), so use every core
+  workers: process.env.CI ? '100%' : undefined,
 
   // Reporter configuration
   reporter: [
-    ['html', { outputFolder: 'playwright-report' }],
+    process.env.PW_BLOB
+      ? (['blob'] as const)
+      : (['html', { outputFolder: 'playwright-report' }] as const),
     ['list'],
     ...(process.env.CI ? [['github'] as const] : []),
   ],
@@ -41,27 +44,38 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
 
-  // Projects for cross-browser testing
+  // Projects for cross-browser testing (browser projects ignore the node-only suite)
   projects: [
+    // Browser-free regression tests (CLI, reporters, policies, utils): no browser launch cost
+    {
+      name: 'regression-node',
+      testMatch: /regression\/node\/.*\.spec\.ts/,
+      timeout: 10000,
+    },
     {
       name: 'chromium',
+      testIgnore: /regression\/node\//,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       name: 'firefox',
+      testIgnore: /regression\/node\//,
       use: { ...devices['Desktop Firefox'] },
     },
     {
       name: 'webkit',
+      testIgnore: /regression\/node\//,
       use: { ...devices['Desktop Safari'] },
     },
     // Mobile testing for responsive design
     {
       name: 'mobile-chrome',
+      testIgnore: /regression\/node\//,
       use: { ...devices['Pixel 5'] },
     },
     {
       name: 'mobile-safari',
+      testIgnore: /regression\/node\//,
       use: { ...devices['iPhone 13'] },
     },
   ],
