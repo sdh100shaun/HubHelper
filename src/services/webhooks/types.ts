@@ -69,6 +69,20 @@ export type SenderRole = 'owner' | 'member' | 'non-member' | 'bot' | 'unknown';
 
 export type AlertSeverity = 'high' | 'medium';
 
+export interface ComplianceFinding {
+  controlId: string;
+  severity: string;
+  description: string;
+}
+
+/** Phase 2: whether the repository still meets policy after the change. */
+export interface ComplianceVerdict {
+  status: 'compliant' | 'non-compliant' | 'not-assessed';
+  /** Why the verdict is not-assessed. */
+  reason?: string;
+  findings: ComplianceFinding[];
+}
+
 /** Channel-neutral alert; notifiers render it for Slack, Teams or the console. */
 export interface ProtectionAlert {
   /** The webhook delivery ID, so redeliveries can be recognised downstream. */
@@ -90,6 +104,8 @@ export interface ProtectionAlert {
     /** The organisation audit log, filtered to the actor. */
     auditLog: string;
   };
+  /** Added when a compliance profile is configured. */
+  compliance?: ComplianceVerdict;
 }
 
 /** Which senders raise an alert; everyone else is logged only. */

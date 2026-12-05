@@ -1,8 +1,15 @@
-import type { ProtectionAlert } from '../types.js';
+import { describeVerdict } from '../alert-builder.js';
+import type { ComplianceVerdict, ProtectionAlert } from '../types.js';
 import { type FetchLike, postJson } from './http.js';
 import type { AlertNotifier } from './types.js';
 
 const SLACK_WEBHOOK_PREFIX = 'https://hooks.slack.com/';
+
+const VERDICT_ICONS: Record<ComplianceVerdict['status'], string> = {
+  compliant: ':white_check_mark:',
+  'non-compliant': ':x:',
+  'not-assessed': ':grey_question:',
+};
 
 /** Slack mrkdwn treats &, < and > as control characters. */
 function escapeMrkdwn(text: string): string {
@@ -36,6 +43,17 @@ export function buildSlackMessage(alert: ProtectionAlert): Record<string, unknow
       },
       { type: 'section', text: { type: 'mrkdwn', text: `${icon} ${escapeMrkdwn(alert.summary)}` } },
       { type: 'section', fields },
+      ...(alert.compliance
+        ? [
+            {
+              type: 'section',
+              text: {
+                type: 'mrkdwn',
+                text: `${VERDICT_ICONS[alert.compliance.status]} *${escapeMrkdwn(describeVerdict(alert.compliance))}*`,
+              },
+            },
+          ]
+        : []),
       ...(alert.changedFields.length > 0
         ? [
             {

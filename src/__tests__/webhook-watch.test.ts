@@ -156,6 +156,65 @@ describe('WebhookWatchRunner', () => {
     runner.stop();
   });
 
+  it('adds a compliance verdict when a profile is configured', async () => {
+    const check = jest.fn(async () => ({ status: 'compliant' as const, findings: [] }));
+    const sockets: WebSocketLike[] = [];
+    const runner = new WebhookWatchRunner(
+      {
+        relayUrl: RELAY_URL,
+        authConfig: { mode: 'pat', token: 'ghp_x' },
+        organisations: [],
+        alertOn: 'owners',
+        complianceProfilePath: 'policies/branch-protection.yaml',
+        verbose: false,
+      },
+      {
+        connectUrl: async () => RELAY_URL,
+        createSocket: () => {
+          const socket = fakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+        ownerLookup: new OwnerLookup({ getRole: async () => 'admin' }),
+        verdict: { check } as never,
+      }
+    );
+    const done = runner.start();
+    while (sockets.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    await runner.process(message('branch_protection_rule', 'branch-protection-rule-deleted'));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(output()).toContain('Compliance check: policies/branch-protection.yaml');
+    expect(output()).toContain('Compliant: the repository still meets policy');
+    runner.stop();
+    await done;
+  });
+
+  it('builds its own compliance service from the profile path', async () => {
+    const sockets: WebSocketLike[] = [];
+    const runner = new WebhookWatchRunner(
+      {
+        relayUrl: RELAY_URL,
+        authConfig: { mode: 'pat', token: 'ghp_x' },
+        organisations: [],
+        alertOn: 'owners',
+        complianceProfilePath: 'policies/branch-protection.yaml',
+        verbose: false,
+      },
+      {
+        connectUrl: async () => RELAY_URL,
+        createSocket: () => {
+          const socket = fakeSocket();
+          sockets.push(socket);
+          return socket;
+        },
+      }
+    );
+    const done = runner.start();
+    while (sockets.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    runner.stop();
+    await done;
+  });
+
   it('alerts on every sender with alertOn all', async () => {
     const { runner } = await started({ alertOn: 'all' });
     const outcome = await runner.process(
@@ -253,6 +312,31 @@ describe('WebhookReporter', () => {
       'member'
     );
     expect(log).not.toHaveBeenCalled();
+  });
+
+  it('colours each verdict status', () => {
+    const reporter = new WebhookReporter();
+    for (const status of ['compliant', 'non-compliant', 'not-assessed'] as const) {
+      reporter.printAlert({
+        id: 'd',
+        severity: 'high',
+        title: 'T',
+        summary: 'S',
+        organisation: 'o',
+        targetLabel: 't',
+        action: 'deleted',
+        actor: 'u',
+        actorRole: 'owner',
+        occurredAt: '2026-12-04T10:00:00Z',
+        changedFields: [],
+        links: { auditLog: 'https://audit' },
+        compliance: { status, findings: [], reason: 'r' },
+      });
+    }
+    const text = log.mock.calls.map((c: unknown[]) => c[0]).join('\n');
+    expect(text).toContain('Compliant: the repository still meets policy');
+    expect(text).toContain('Non-compliant: ');
+    expect(text).toContain('Not assessed: r');
   });
 
   it('prints medium alerts without a setting link, and every organisation', () => {

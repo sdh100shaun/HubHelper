@@ -45,6 +45,38 @@ Deletions and protection being disabled are **high** severity; other changes are
 names the organisation, repository, setting, action, who made the change and when, and links to the
 setting and to the organisation audit log filtered to that person.
 
+## Compliance verdict
+
+Each alert also says whether the repository still meets policy after the change. HubHelper reads the
+default branch's effective protection, combining classic branch protection with every **active**
+ruleset (rulesets in evaluate mode do not count), and runs the policy engine on that one repository
+with the `branch-protection` profile.
+
+| Verdict | Meaning |
+| --- | --- |
+| Compliant | Every control in the profile passes |
+| Non-compliant | Lists each failing control, for example `HH-GH-021 Default branch "main" of acme/api: deletion allowed` |
+| Not assessed | The change was organisation-wide, the profile has controls that need more than branch protection data, the check failed, or it took longer than 2.5 seconds in hosted mode |
+
+The profile includes control **HH-GH-021 Default branch protection**: pull requests with at least one
+approval, and force pushes and deletion blocked. Tailor it in `policies/branch-protection.yaml`:
+
+```yaml
+tailoring:
+  - control-id: HH-GH-021
+    parameter-values:
+      min_approvals: 2
+      require_force_push_block: true
+      require_deletion_block: true
+```
+
+Organisation rulesets are reported as not assessed, because they can apply to many repositories at
+once.
+
+Only branch protection controls (currently HH-GH-021) can give a verdict, because an alert fetches
+only the default branch's protection. A profile with other controls, such as `default`, is reported
+as not assessed rather than compliant.
+
 ## Set up the GitHub App
 
 Webhook mode reuses the HubHelper GitHub App (see [GitHub App Setup](/docs/github-app/)). Update it as
@@ -54,7 +86,7 @@ follows.
 
 | Permission | Level | Why |
 | --- | --- | --- |
-| Repository → Administration | Read-only | Receive branch protection and repository ruleset events |
+| Repository → Administration | Read-only | Receive branch protection and repository ruleset events, and read classic protection for the verdict |
 | Organisation → Administration | Read-only | Receive organisation ruleset events |
 | Organisation → Members | Read-only | Check whether the sender is an owner |
 
@@ -91,8 +123,8 @@ The hosted receiver is an AWS SAM application in `infra/`. Its README has the fu
 
    ```bash
    npm ci
-   sam build --template-file infra/template.yaml
-   sam deploy --guided --parameter-overrides \
+   npm run build:lambda
+   sam deploy --guided --template-file infra/template.yaml --parameter-overrides \
      GitHubAppId=<app-id> \
      AlertRoutingYaml="$(cat alert-routing.yaml)"
    ```
@@ -109,7 +141,7 @@ To change the stack later, edit the template and run `sam deploy` again. The rel
 when its routes change, so there is no separate step.
 
 GitHub waits 10 seconds for an answer, so the receiver bounds every step: 1 second for the owner
-lookup and 2.5 seconds for each Slack or Teams request.
+lookup, 2.5 seconds for the compliance verdict, and 2.5 seconds for each Slack or Teams request.
 
 ## Route alerts to Slack and Teams
 
@@ -167,6 +199,7 @@ hubhelper watch --mode webhook
 | `--org <a,b>` | all | Only show these organisations |
 | `--alert-on <who>` | `owners` | `owners` or `all` |
 | `--notify <file>` | off | Also send alerts using this routing config (webhook URLs from environment variables) |
+| `--compliance [profile]` | off | Add a compliance verdict; the profile defaults to `branch-protection` |
 | `-v, --verbose` | off | Also show logged changes and skipped events |
 
 The CLI signs the relay URL with your usual AWS credentials (environment variables, `aws sso login`,

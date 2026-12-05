@@ -12,9 +12,12 @@ All notable changes to HubHelper are recorded here. The format follows
   protection or rulesets in any organisation where the HubHelper GitHub App is installed. Owner changes alert
   Slack (Block Kit) and Microsoft Teams (Adaptive Card); other senders are logged. A hosted receiver
   (AWS Lambda, `infra/template.yaml`) handles alerting, and developers can listen locally through its
-  IAM-authorised WebSocket relay. Redelivering a webhook that already alerted is skipped as a duplicate, and every step
-  fits inside GitHub's 10-second delivery timeout. Polling remains the default `watch` mode. See
-  `docs/WATCH_WEBHOOK_MONITORING_PLAN.md`.
+  IAM-authorised WebSocket relay. Each alert says whether the repository is still compliant, using the new
+  `branch-protection` profile. Redelivering a webhook that already alerted is skipped as a duplicate, and
+  every step fits inside GitHub's 10-second delivery timeout. Polling remains the default `watch` mode. See
+  the [Webhook Org Monitoring guide](https://sdh100shaun.github.io/HubHelper/docs/features/webhook-monitoring/).
+- **HH-GH-021 Default branch protection** control: the default branch must require reviewed pull requests and
+  block force pushes and deletion, through classic protection or an active ruleset.
 - **GitHub Agentic Workflow** (`gh-aw/`): a weekly `hubhelper-org-audit` workflow that runs a HubHelper scan and
   has a Copilot agent triage the findings into a digest discussion and issues. Install it with
   `gh aw add sdh100shaun/HubHelper/gh-aw`. See the

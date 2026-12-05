@@ -414,6 +414,7 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `catalog.yaml` — Control definitions with framework mappings
   - `default.yaml` — Balanced security profile (default)
   - `strict.yaml` — Stricter thresholds and elevated severities
+  - `branch-protection.yaml` — HH-GH-021 only; used for the compliance verdict on webhook alerts
 
 - **policy/** — Policy engine infrastructure
   - `engine.ts` — Orchestrates policy evaluation
@@ -432,6 +433,7 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `action-failure-evaluator.ts` — HH-GH-008: Monitors action failures
   - `repeated-failure-classifier.ts` — HH-GH-007: Repeated failures
   - `security-pr-volume-evaluator.ts` — HH-GH-009: Meta-control for PR volume
+  - `default-branch-protection-evaluator.ts` — HH-GH-021: Default branch protection
 
 - **reporters/** — Output formatters
   - `console-reporter.ts` — Terminal output (chalk/ora)
@@ -450,8 +452,10 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `state-manager.ts` — Stateful change detection
   - `change-detector.ts` — Issue deduplication
   - `webhook-watch.ts` — `watch --mode webhook`: listens on the relay and prints or forwards alerts
+  - `branch-protection-fetcher.ts` — Effective default-branch protection (classic + active rulesets)
   - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
-    timeout), alert building, relay client and SigV4 presigner
+    timeout), alert building, relay client and SigV4 presigner, and `compliance-verdict.ts`, which
+    re-runs the policy engine on the changed repository (HH-GH-021 only; other controls are not assessed)
   - `webhooks/notifiers/` — Slack and Teams notifiers, YAML alert routing, retries within a time budget,
     and secret resolution (webhook URLs are secrets and are redacted from errors)
 

@@ -1,0 +1,31 @@
+metadata:
+  title: HubHelper Branch Protection Profile
+  version: "1.0.0"
+  owner: HubHelper Team
+  description: >
+    Controls checked when branch protection or rulesets change. Used by
+    webhook org monitoring to say whether a change left the repository
+    compliant. Tailor the thresholds for your organisation.
+
+catalog-ref:
+  href: ./catalog.yaml
+  version: "1.0.0"
+
+controls:
+  include:
+    - HH-GH-021  # Default branch protection
+
+  tailoring:
+    - control-id: HH-GH-021
+      parameter-values:
+        min_approvals: 1
+        require_force_push_block: true
+        require_deletion_block: true
+
+scope:
+  lookback-days: 1
+
+reporting:
+  formats:
+    - console
+  include-recommendations: false

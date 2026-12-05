@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { describeRole } from '../services/webhooks/alert-builder.js';
+import { describeRole, describeVerdict } from '../services/webhooks/alert-builder.js';
 import type { DeliveryResult } from '../services/webhooks/notifiers/types.js';
 import type { ProtectionAlert, ProtectionChange, SenderRole } from '../services/webhooks/types.js';
 
@@ -13,7 +13,13 @@ function time(iso: string): string {
 export class WebhookReporter {
   constructor(private readonly verbose = false) {}
 
-  printHeader(relayHost: string, organisations: string[], alertOn: string, notify?: string): void {
+  printHeader(
+    relayHost: string,
+    organisations: string[],
+    alertOn: string,
+    notify?: string,
+    complianceProfile?: string
+  ): void {
     console.log(chalk.bold(`\n${RULE}`));
     console.log(chalk.bold.cyan('  HubHelper — Webhook Org Monitor'));
     console.log(chalk.bold(RULE));
@@ -24,6 +30,7 @@ export class WebhookReporter {
     console.log(
       `  ${chalk.white('Alert on:')} ${chalk.cyan(alertOn === 'all' ? 'every sender' : 'owners')}`
     );
+    console.log(`  ${chalk.white('Compliance check:')} ${chalk.cyan(complianceProfile ?? 'off')}`);
     console.log(`  ${chalk.white('Forward alerts:')} ${chalk.cyan(notify ?? 'no (console only)')}`);
     console.log(chalk.bold(`${RULE}\n`));
   }
@@ -41,6 +48,15 @@ export class WebhookReporter {
       alert.severity === 'high' ? chalk.red.bold('ALERT high') : chalk.yellow('ALERT medium');
     console.log(`${chalk.gray(time(alert.occurredAt))} ${label} ${chalk.bold(alert.title)}`);
     console.log(`  ${alert.summary}`);
+    if (alert.compliance) {
+      const colour =
+        alert.compliance.status === 'compliant'
+          ? chalk.green
+          : alert.compliance.status === 'non-compliant'
+            ? chalk.red
+            : chalk.gray;
+      console.log(`  ${colour(describeVerdict(alert.compliance))}`);
+    }
     if (alert.links.setting) console.log(`  ${chalk.gray('Setting:')}   ${alert.links.setting}`);
     console.log(`  ${chalk.gray('Audit log:')} ${alert.links.auditLog}`);
     for (const delivery of deliveries) {

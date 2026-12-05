@@ -4,10 +4,13 @@
  *
  * Deployed by infra/template.yaml; not part of the CLI.
  */
+
+import { resolve } from 'node:path';
 import { ApiGatewayManagementApiClient } from '@aws-sdk/client-apigatewaymanagementapi';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createInstallationClientFactory } from '../services/github-auth.js';
+import { ComplianceVerdictService } from '../services/webhooks/compliance-verdict.js';
 import { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
 import { parseAlertRouting } from '../services/webhooks/notifiers/routing.js';
@@ -56,6 +59,13 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     privateKey,
   });
 
+  const verdict = config.COMPLIANCE_PROFILE
+    ? new ComplianceVerdictService({
+        clientFor,
+        profilePath: resolve(env.LAMBDA_TASK_ROOT ?? process.cwd(), config.COMPLIANCE_PROFILE),
+      })
+    : undefined;
+
   const dynamo = new DynamoDBClient({});
   const store = new DynamoConnectionStore(dynamo, config.CONNECTIONS_TABLE);
   const ledger = config.DELIVERIES_TABLE
@@ -83,9 +93,12 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     dispatcher: new NotificationDispatcher({
       routing,
       secrets: notifierSecrets,
+      // Leaves room for the verdict inside GitHub's 10-second delivery timeout.
+      retry: { budgetMs: 6_000 },
       httpTimeoutMs: 2_500,
       logger: cloudWatchLogger,
     }),
+    verdict,
     relay,
     ledger,
     logger: cloudWatchLogger,

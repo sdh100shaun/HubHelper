@@ -1,6 +1,13 @@
-import type { ProtectionAlert } from '../types.js';
+import { describeVerdict } from '../alert-builder.js';
+import type { ComplianceVerdict, ProtectionAlert } from '../types.js';
 import { type FetchLike, postJson } from './http.js';
 import type { AlertNotifier } from './types.js';
+
+const VERDICT_COLOURS: Record<ComplianceVerdict['status'], string> = {
+  compliant: 'Good',
+  'non-compliant': 'Attention',
+  'not-assessed': 'Default',
+};
 
 /**
  * Build the message a Teams Workflows webhook expects: an Adaptive Card wrapped
@@ -47,6 +54,17 @@ export function buildTeamsMessage(alert: ProtectionAlert): Record<string, unknow
               color: alert.severity === 'high' ? 'Attention' : 'Warning',
             },
             { type: 'TextBlock', text: alert.summary, wrap: true },
+            ...(alert.compliance
+              ? [
+                  {
+                    type: 'TextBlock',
+                    text: describeVerdict(alert.compliance),
+                    wrap: true,
+                    weight: 'Bolder',
+                    color: VERDICT_COLOURS[alert.compliance.status],
+                  },
+                ]
+              : []),
             { type: 'FactSet', facts },
           ],
           actions,

@@ -348,6 +348,7 @@ export HUBHELPER_RELAY_URL=wss://<id>.execute-api.<region>.amazonaws.com/prod
 hubhelper watch --mode webhook --org example-org --verbose
 ```
 
+Add `--compliance` to say on each alert whether the repository still meets the `branch-protection` profile.
 `watch` without `--mode` keeps polling on an interval as before. See the
 [Webhook Org Monitoring guide](https://sdh100shaun.github.io/HubHelper/docs/features/webhook-monitoring/) for
 the GitHub App settings, deployment, alert routing and roll-out.
@@ -359,6 +360,8 @@ HubHelper uses YAML-based policy profiles to define security controls:
 - `default` (`policies/default.yaml`) - Balanced security controls (default)
 - `strict` (`policies/strict.yaml`) - Stricter thresholds and elevated severities
 - `policies/copilot.yaml` - Copilot governance controls (HH-GH-011 to HH-GH-020), used by `copilot report`
+- `policies/branch-protection.yaml` - Default branch protection (HH-GH-021), used for the compliance verdict in
+  `watch --mode webhook`
 
 Both are bundled with the npm package, so `--profile default` and `--profile strict` work from any directory. If the
 current directory has its own `policies/default.yaml` or `policies/strict.yaml`, that copy is used instead.
