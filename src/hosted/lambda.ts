@@ -18,6 +18,7 @@ import { OctokitMembershipClient, OwnerLookup } from '../services/webhooks/owner
 import type { WebhookLogger } from '../services/webhooks/types.js';
 import { readConnectionsTable, readHostedConfig } from './config.js';
 import { DynamoConnectionStore } from './connection-store.js';
+import { DynamoDeliveryLedger } from './delivery-ledger.js';
 import { createReceiver } from './receiver.js';
 import { RelayBroadcaster } from './relay-broadcaster.js';
 import { SecretsManagerResolver } from './secrets-manager-resolver.js';
@@ -65,7 +66,11 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
       })
     : undefined;
 
-  const store = new DynamoConnectionStore(new DynamoDBClient({}), config.CONNECTIONS_TABLE);
+  const dynamo = new DynamoDBClient({});
+  const store = new DynamoConnectionStore(dynamo, config.CONNECTIONS_TABLE);
+  const ledger = config.DELIVERIES_TABLE
+    ? new DynamoDeliveryLedger(dynamo, config.DELIVERIES_TABLE)
+    : undefined;
   const relay = config.RELAY_ENDPOINT
     ? new RelayBroadcaster(
         new ApiGatewayManagementApiClient({ endpoint: config.RELAY_ENDPOINT }),
@@ -81,6 +86,7 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
       // request gets 2.5 s, with retries only while one more still fits.
       ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor), { timeoutMs: 1_000 }),
       secret: webhookSecret,
+      ledger,
       alertOn: routing['alert-on'],
       logger: cloudWatchLogger,
     }),
@@ -94,6 +100,7 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     }),
     verdict,
     relay,
+    ledger,
     logger: cloudWatchLogger,
   });
 }

@@ -118,6 +118,17 @@ export type HandleOutcome =
   | { status: 'logged'; change: ProtectionChange; role: SenderRole }
   | { status: 'alert'; change: ProtectionChange; role: SenderRole; alert: ProtectionAlert };
 
+/**
+ * A record of deliveries already handled, shared by every receiver instance,
+ * so a redelivery handled by another instance is still recognised.
+ */
+export interface DeliveryLedger {
+  /** Whether this delivery was handled successfully before. */
+  seen(deliveryId: string): Promise<boolean>;
+  /** Mark a delivery as handled. */
+  record(deliveryId: string): Promise<void>;
+}
+
 /** A webhook request as received over HTTP or forwarded by the relay. */
 export interface WebhookRequest {
   /** Header names are matched case-insensitively. */

@@ -17,6 +17,8 @@ const hostedEnvSchema = z.object({
    * package root. An empty value turns the verdict off.
    */
   COMPLIANCE_PROFILE: z.string().default('policies/branch-protection.yaml'),
+  /** Table of handled delivery IDs; omit to de-duplicate per instance only. */
+  DELIVERIES_TABLE: z.string().min(1).optional(),
   /** https://{api-id}.execute-api.{region}.amazonaws.com/{stage}; omit to disable the relay. */
   RELAY_ENDPOINT: z.string().url().optional(),
 });

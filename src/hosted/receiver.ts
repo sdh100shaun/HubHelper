@@ -4,17 +4,24 @@ import {
 } from '../services/webhooks/compliance-verdict.js';
 import type { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import type { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
-import { silentLogger, type WebhookLogger } from '../services/webhooks/types.js';
+import type { DeliveryResult } from '../services/webhooks/notifiers/types.js';
+import {
+  type DeliveryLedger,
+  silentLogger,
+  type WebhookLogger,
+} from '../services/webhooks/types.js';
 import type { RelayBroadcaster } from './relay-broadcaster.js';
 import type { HttpApiEvent, HttpApiResult } from './types.js';
 
 export interface ReceiverDependencies {
-  handler: Pick<WebhookEventHandler, 'handle'>;
+  handler: Pick<WebhookEventHandler, 'handle'> & Partial<Pick<WebhookEventHandler, 'forget'>>;
   dispatcher: Pick<NotificationDispatcher, 'dispatch'>;
   /** Optional phase 2 check that adds a compliance verdict to each alert. */
   verdict?: Pick<ComplianceVerdictService, 'check'>;
   /** Optional: without a relay, the receiver only alerts. */
   relay?: Pick<RelayBroadcaster, 'broadcast'>;
+  /** Optional: records handled deliveries so other instances skip redeliveries. */
+  ledger?: Pick<DeliveryLedger, 'record'>;
   logger?: WebhookLogger;
 }
 
@@ -56,12 +63,14 @@ export function createReceiver(deps: ReceiverDependencies) {
 
     const { change } = outcome;
     const tasks: Promise<unknown>[] = [];
+    let deliveries: DeliveryResult[] | undefined;
 
     if (outcome.status === 'alert') {
       tasks.push(
         withComplianceVerdict(outcome.alert, change, deps.verdict)
           .then((alert) => deps.dispatcher.dispatch(alert))
           .then((results) => {
+            deliveries = results;
             const failed = results.filter((r) => !r.ok).length;
             logger.info(
               `Alert ${outcome.alert.id} sent to ${results.length - failed}/${results.length} destinations`
@@ -86,6 +95,19 @@ export function createReceiver(deps: ReceiverDependencies) {
       if (result.status === 'rejected') {
         logger.warn(`Delivery ${change.deliveryId}: ${(result.reason as Error).message}`);
       }
+    }
+
+    // Only a delivery that reached someone counts as handled; when every
+    // destination failed, a manual redelivery should try again.
+    const handled =
+      outcome.status !== 'alert' ||
+      (deliveries !== undefined && (deliveries.length === 0 || deliveries.some((d) => d.ok)));
+    if (handled) {
+      await deps.ledger?.record(change.deliveryId).catch((error: Error) => {
+        logger.warn(`Could not record delivery ${change.deliveryId}: ${error.message}`);
+      });
+    } else {
+      deps.handler.forget?.(change.deliveryId);
     }
 
     return respond(202, outcome.status === 'alert' ? 'alerted' : 'logged');

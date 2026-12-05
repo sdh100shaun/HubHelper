@@ -6,8 +6,12 @@
 - **Webhook receiver**: an HTTP API route (`POST /webhook`) and a Lambda function that verify
   GitHub App deliveries, alert Slack and Teams for owner changes to branch protection or
   rulesets, and relay monitored events to local listeners.
+- **Delivery ledger**: a DynamoDB table of handled delivery IDs, kept for four days, so a
+  manual redelivery is not alerted twice by a different Lambda instance. A delivery that
+  reached no destination is not recorded, so redelivering it tries again.
 - **Relay**: a WebSocket API whose `$connect` route requires IAM authorisation, a DynamoDB
-  table of open connections, and a heartbeat route.
+  table of open connections, and a heartbeat route. The stage redeploys automatically
+  when routes change.
 - **RelayListenerPolicy**: a managed policy to attach to developers who may run
   `hubhelper watch --mode webhook`.
 
