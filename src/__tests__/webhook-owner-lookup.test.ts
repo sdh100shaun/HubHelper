@@ -74,6 +74,31 @@ describe('OwnerLookup', () => {
     expect(getRole).toHaveBeenCalledTimes(2);
   });
 
+  it('treats a lookup slower than the timeout as unknown, without caching it', async () => {
+    jest.useFakeTimers();
+    try {
+      const getRole = jest.fn(
+        () => new Promise<MembershipRole>((resolve) => setTimeout(() => resolve('admin'), 5_000))
+      );
+      const lookup = new OwnerLookup({ getRole }, { timeoutMs: 1_000 });
+      const role = lookup.resolveRole('org', user);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await expect(role).resolves.toBe('unknown');
+      const again = lookup.resolveRole('org', user);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await expect(again).resolves.toBe('unknown');
+      expect(getRole).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns a lookup that finishes within the timeout', async () => {
+    const { client } = fakeMembership('admin');
+    const lookup = new OwnerLookup(client, { timeoutMs: 1_000 });
+    await expect(lookup.resolveRole('org', user)).resolves.toBe('owner');
+  });
+
   it('can be cleared', async () => {
     const { client, getRole } = fakeMembership('admin');
     const lookup = new OwnerLookup(client);

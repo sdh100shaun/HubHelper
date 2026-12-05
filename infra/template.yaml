@@ -1,0 +1,328 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  HubHelper hosted org monitoring: GitHub App webhook receiver that alerts Slack and Teams on
+  branch protection and ruleset changes, plus a WebSocket relay for `hubhelper watch --mode webhook`.
+
+Parameters:
+  GitHubAppId:
+    Type: String
+    AllowedPattern: '^[0-9]+$'
+    Description: Numeric ID of the HubHelper GitHub App.
+  WebhookSecretName:
+    Type: String
+    Default: hubhelper/webhook-secret
+    Description: Secrets Manager name of the GitHub App webhook secret (plain string).
+  AppPrivateKeySecretName:
+    Type: String
+    Default: hubhelper/app-private-key
+    Description: Secrets Manager name of the GitHub App private key (PEM as a plain string).
+  NotifierSecretPrefix:
+    Type: String
+    Default: hubhelper/
+    Description: >
+      Prefix for the Slack and Teams webhook URL secrets named in the routing config.
+      The receiver may read only secrets under this prefix.
+  AlertRoutingYaml:
+    Type: String
+    Description: >
+      Alert routing config as YAML (see config/alert-routing.example.yaml). Lambda environment
+      variables are limited to 4 KB in total.
+  StageName:
+    Type: String
+    Default: prod
+    AllowedPattern: '^[a-z0-9]+$'
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Architectures: [arm64]
+    MemorySize: 256
+    LoggingConfig:
+      LogFormat: Text
+    Environment:
+      Variables:
+        CONNECTIONS_TABLE: !Ref ConnectionsTable
+        NODE_OPTIONS: --enable-source-maps
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # Relay connection table
+  # ---------------------------------------------------------------------------
+  ConnectionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: connectionId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: connectionId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # Handled delivery IDs, so a redelivery is recognised by every Lambda instance.
+  DeliveriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deliveryId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deliveryId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  # ---------------------------------------------------------------------------
+  # Webhook receiver (public HTTPS endpoint GitHub posts to)
+  # ---------------------------------------------------------------------------
+  WebhookHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref StageName
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+
+  WebhookFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.webhookHandler
+      CodeUri: ../
+      # GitHub abandons a delivery after 10 seconds.
+      Timeout: 10
+      Environment:
+        Variables:
+          GITHUB_APP_ID: !Ref GitHubAppId
+          WEBHOOK_SECRET_ID: !Ref WebhookSecretName
+          GITHUB_APP_PRIVATE_KEY_SECRET_ID: !Ref AppPrivateKeySecretName
+          NOTIFIER_SECRET_PREFIX: !Ref NotifierSecretPrefix
+          ALERT_ROUTING_YAML: !Ref AlertRoutingYaml
+          RELAY_ENDPOINT: !Sub https://${RelayWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}
+          DELIVERIES_TABLE: !Ref DeliveriesTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ConnectionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveriesTable
+        - Statement:
+            - Effect: Allow
+              Action: secretsmanager:GetSecretValue
+              Resource:
+                - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${WebhookSecretName}-*
+                - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${AppPrivateKeySecretName}-*
+                - !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${NotifierSecretPrefix}*
+            - Effect: Allow
+              Action: execute-api:ManageConnections
+              Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RelayWebSocketApi}/${StageName}/POST/@connections/*
+      Events:
+        GitHub:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref WebhookHttpApi
+            Method: POST
+            Path: /webhook
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/hosted/lambda.ts]
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Sourcemap: true
+        # The Node.js runtime ships AWS SDK v3.
+        External: ['@aws-sdk/*']
+        Banner:
+          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+
+  # ---------------------------------------------------------------------------
+  # WebSocket relay for local `hubhelper watch --mode webhook`
+  # ---------------------------------------------------------------------------
+  RelayWebSocketApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub ${AWS::StackName}-relay
+      ProtocolType: WEBSOCKET
+      RouteSelectionExpression: $request.body.action
+
+  ConnectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.connectHandler
+      CodeUri: ../
+      Timeout: 5
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ConnectionsTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/hosted/lambda.ts]
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Sourcemap: true
+        External: ['@aws-sdk/*']
+        Banner:
+          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+
+  DisconnectFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.disconnectHandler
+      CodeUri: ../
+      Timeout: 5
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ConnectionsTable
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/hosted/lambda.ts]
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Sourcemap: true
+        External: ['@aws-sdk/*']
+        Banner:
+          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+
+  MessageFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: lambda.messageHandler
+      CodeUri: ../
+      Timeout: 5
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        EntryPoints: [src/hosted/lambda.ts]
+        Format: esm
+        OutExtension: [.js=.mjs]
+        Target: es2022
+        Sourcemap: true
+        External: ['@aws-sdk/*']
+        Banner:
+          - js=import { createRequire } from 'module'; const require = createRequire(import.meta.url);
+
+  ConnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${ConnectFunction.Arn}/invocations
+
+  DisconnectIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${DisconnectFunction.Arn}/invocations
+
+  MessageIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Sub arn:${AWS::Partition}:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${MessageFunction.Arn}/invocations
+
+  # Only principals granted RelayListenerPolicy (execute-api:Invoke on $connect) can listen.
+  ConnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      RouteKey: $connect
+      AuthorizationType: AWS_IAM
+      Target: !Sub integrations/${ConnectIntegration}
+
+  DisconnectRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      RouteKey: $disconnect
+      Target: !Sub integrations/${DisconnectIntegration}
+
+  DefaultRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      RouteKey: $default
+      Target: !Sub integrations/${MessageIntegration}
+      # Without a route response API Gateway drops the Lambda's reply (pong, errors).
+      RouteResponseSelectionExpression: $default
+
+  DefaultRouteResponse:
+    Type: AWS::ApiGatewayV2::RouteResponse
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      RouteId: !Ref DefaultRoute
+      RouteResponseKey: $default
+
+  # AutoDeploy redeploys the stage whenever a route or integration changes;
+  # a fixed Deployment resource would keep serving the first configuration.
+  RelayStage:
+    Type: AWS::ApiGatewayV2::Stage
+    DependsOn: [ConnectRoute, DisconnectRoute, DefaultRoute, DefaultRouteResponse]
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      StageName: !Ref StageName
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  ConnectPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref ConnectFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RelayWebSocketApi}/*
+
+  DisconnectPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref DisconnectFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RelayWebSocketApi}/*
+
+  MessagePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref MessageFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RelayWebSocketApi}/*
+
+  # Attach to the IAM roles or groups of developers allowed to run `watch --mode webhook`.
+  RelayListenerPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Allows connecting to the HubHelper webhook relay.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: execute-api:Invoke
+            Resource: !Sub arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${RelayWebSocketApi}/${StageName}/$connect
+
+Outputs:
+  WebhookUrl:
+    Description: Set this as the GitHub App's webhook URL.
+    Value: !Sub https://${WebhookHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}/webhook
+  RelayUrl:
+    Description: Pass to `hubhelper watch --mode webhook --relay-url`.
+    Value: !Sub wss://${RelayWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}
+  RelayListenerPolicyArn:
+    Description: Attach to developers who may listen on the relay.
+    Value: !Ref RelayListenerPolicy
