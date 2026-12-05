@@ -381,7 +381,7 @@ npm run docs:validate    # Check internal links
 
 ## Architecture
 
-**CLI entry point:** `src/index.ts` — Commander.js with `analyze`, `check-repo`, `query`, `watch`, and `stream` commands.
+**CLI entry point:** `src/index.ts` — Commander.js with `analyze`, `check-repo`, `query`, `watch` (polling, or `--mode webhook`), and `stream` commands.
 
 **Policy-driven data flow:**
 ```
@@ -398,6 +398,15 @@ GitHubFetcher → PolicyEngine.evaluate() → Evaluators (9 controls) → Policy
 GitHubEventsFetcher (ETag polling) → RealtimeOrchestrator → PolicyEngine.evaluate()
                                                            → StreamReporter (per-event violations)
 ```
+
+**Webhook org monitoring (`watch --mode webhook`, hosted receiver):**
+```
+GitHub App webhook → hosted/receiver (Lambda) → WebhookEventHandler (verify, parse, owner lookup, de-dupe)
+                                               ├─ NotificationDispatcher → Slack / Teams
+                                               └─ RelayBroadcaster → WebSocket relay → RelayClient
+                                                                                     → WebhookWatchRunner (CLI)
+```
+The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-authorised relay.
 
 ### Core Components
 
@@ -431,6 +440,7 @@ GitHubEventsFetcher (ETag polling) → RealtimeOrchestrator → PolicyEngine.eva
   - `sarif-reporter.ts` — SARIF 2.1.0 (GitHub Code Scanning integration)
   - `compliance-reporter.ts` — Framework compliance reports (NIST, CIS)
   - `stream-reporter.ts` — Compact per-event stream output for the `stream` command
+  - `webhook-reporter.ts` — Console output for `watch --mode webhook`
 
 - **services/** — GitHub API integration
   - `github-fetcher.ts` — Octokit client for repos, PRs, workflows
@@ -439,6 +449,17 @@ GitHubEventsFetcher (ETag polling) → RealtimeOrchestrator → PolicyEngine.eva
   - `realtime-orchestrator.ts` — Per-event policy evaluation loop for the `stream` command
   - `state-manager.ts` — Stateful change detection
   - `change-detector.ts` — Issue deduplication
+  - `webhook-watch.ts` — `watch --mode webhook`: listens on the relay and prints or forwards alerts
+  - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
+    timeout), alert building, relay client and SigV4 presigner
+  - `webhooks/notifiers/` — Slack and Teams notifiers, YAML alert routing, retries within a time budget,
+    and secret resolution (webhook URLs are secrets and are redacted from errors)
+
+- **hosted/** — AWS Lambda entry points for hosted mode, deployed by `infra/template.yaml` (AWS SAM)
+  - `lambda.ts` — Builds the receiver once per cold start; WebSocket `$connect`/`$disconnect`/`$default`
+  - `receiver.ts` — HTTP handler: alert, relay, record the delivery
+  - `delivery-ledger.ts` / `connection-store.ts` — DynamoDB tables for handled deliveries and relay connections
+  - `relay-broadcaster.ts` — Posts events to relay connections; `secrets-manager-resolver.ts` — cached secrets
 
 - **analyzers/** — AI-powered analysis
   - `security-analyzer.ts` — Legacy analyzer (deprecated, use policy-driven)
