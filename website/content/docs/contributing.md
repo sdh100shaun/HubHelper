@@ -130,15 +130,25 @@ git checkout -b fix/bug-description
 - Add comments for complex logic
 
 **Testing**:
-- Write tests for new features
+- Add or extend Playwright regression tests for new features, covering observable behaviour and relevant error and edge cases
 - Update tests for bug fixes
 - Ensure all tests pass before submitting
 
 ```bash
-npm test              # Run all tests
+npm test              # Run Jest unit tests
 npm test -- --watch   # Watch mode
 npm run test:coverage # Coverage report
+npm run build
+npm run docs:build
+npm run test:regression:node # Browser-free Playwright regression tests
 ```
+
+For browser tests, install Chromium with `npx playwright install chromium`,
+start `npm run docs:serve` in a separate terminal, then run
+`npm run test:regression`. Put browser-free tests in `e2e/regression/node/`
+and browser tests in the relevant `e2e/` suite. Keep tests independent and
+parallel-safe, and mock external services instead of using credentials or live
+GitHub access. The regression workflow also runs on GitHub Actions.
 
 **Linting**:
 ```bash

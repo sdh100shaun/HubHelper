@@ -116,7 +116,7 @@ jobs:
   report:
     name: Merge reports
     if: always() && needs.build.result == 'success'
-    needs: [node-tests, browser-tests]
+    needs: [build, node-tests, browser-tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

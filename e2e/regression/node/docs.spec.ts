@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 /**
@@ -31,6 +31,22 @@ const fileFor = (urlPath: string): string => {
   return existsSync(dirIndex) ? dirIndex : join(BUILD, rel);
 };
 
+const isBuiltLink = (href: string, page: string): boolean => {
+  const pathname = new URL(href, `https://example.test${BASE}${page ? `${page}/` : ''}`).pathname;
+  if (pathname === '/' || pathname === BASE.slice(0, -1)) return true;
+  if (!pathname.startsWith(BASE)) return false;
+  return existsSync(fileFor(pathname.slice(BASE.length)));
+};
+
+test('internal links must resolve under the hosted base path', () => {
+  expect(isBuiltLink('/HubHelper/docs/intro/', '')).toBe(true);
+  expect(isBuiltLink('../../docs/intro/', 'docs/security')).toBe(true);
+  expect(isBuiltLink('/docs/intro/', '')).toBe(false);
+  expect(isBuiltLink('/missing/', '')).toBe(false);
+  expect(isBuiltLink('/HubHelper/docs/missing/', '')).toBe(false);
+  expect(isBuiltLink('/', '')).toBe(true);
+});
+
 for (const page of pages) {
   test(`docs page "/${page}" is built, titled, and its internal links resolve`, () => {
     const file = join(BUILD, page, 'index.html');
@@ -43,13 +59,7 @@ for (const page of pages) {
     const hrefs = [...html.matchAll(/(?:href|src)="([^"#?]+)[^"]*"/g)].map((m) => m[1]);
     for (const href of hrefs) {
       if (/^(https?:|mailto:|data:|javascript:)/.test(href) || href.startsWith('//')) continue;
-      const target = href.startsWith(BASE)
-        ? href.slice(BASE.length - 1)
-        : href.startsWith('/')
-          ? undefined
-          : resolve('/', dirname(`/${page}/index.html`), href);
-      if (!target) continue;
-      expect(existsSync(fileFor(target)), `broken link ${href} on /${page}`).toBe(true);
+      expect(isBuiltLink(href, page), `broken link ${href} on /${page}`).toBe(true);
     }
   });
 }

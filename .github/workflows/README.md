@@ -53,6 +53,21 @@ a broken workflow can't be released.
 - Push to `main` or `claude/**`, and pull requests to `main`, when `gh-aw/**` changes
 - Manual workflow dispatch
 
+### 5. Regression Tests (`regression.yml`)
+
+Runs the Playwright regression suite after building the CLI and documentation.
+Browser-free tests run in four parallel shards; existing browser tests run in
+Chromium. Blob reports are uploaded from each test job.
+
+**Triggers:**
+- Push to `main` or `claude/**`
+- Pull requests targeting `main`
+- Manual workflow dispatch, with an `all_browsers` option to run Chromium,
+  Firefox, WebKit and the mobile Chrome and Safari projects
+
+For local commands and guidance on adding regression coverage, see
+[Testing](../../CONTRIBUTING.md#testing).
+
 ## Running HubHelper on a schedule
 
 The old `scheduled-security-scan.yml` example has been removed. HubHelper now ships a

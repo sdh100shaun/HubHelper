@@ -50,7 +50,8 @@ Before submitting a PR, make sure:
 - ✅ Code passes linting: `npm run lint`
 - ✅ Code is properly formatted: `npm run format`
 - ✅ TypeScript compiles without errors: `npm run build`
-- ✅ Tests pass (when implemented): `npm test`
+- ✅ Unit tests pass: `npm test`
+- ✅ Relevant Playwright regression tests pass (see [Testing](#testing))
 
 ## Project Structure
 
@@ -78,7 +79,8 @@ src/
 1. Add detection logic to `src/analyzers/security-analyzer.ts`
 2. Add a new issue type to `src/types/index.ts`
 3. Update reporters to display the new issue type
-4. Update documentation in README.md
+4. Add regression tests for the new behaviour
+5. Update documentation in README.md
 
 Example:
 
@@ -103,6 +105,7 @@ analyzeYourNewIssue(data: SomeData[]): SecurityIssue[] {
 2. Implement the reporter class
 3. Export it from the reporter directory
 4. Add CLI option in `src/index.ts`
+5. Add regression tests for the new output
 
 Example:
 
@@ -121,13 +124,38 @@ export class MarkdownReporter {
 
 ## Testing
 
-(Tests will be added in future versions)
+Run the Jest unit tests with `npm test`. Tests are in `src/__tests__/`, with
+module mocks in `src/__mocks__/`.
 
-When writing tests:
-- Place test files next to the code they test with `.test.ts` extension
-- Use descriptive test names
-- Test both success and error cases
-- Mock external dependencies (GitHub API, etc.)
+New features should also add or extend Playwright regression tests for their
+observable behaviour and relevant error and edge cases. Place browser-free
+tests in `e2e/regression/node/` and browser UI tests in the relevant `e2e/`
+suite. Keep tests independent and safe to run in parallel; use isolated
+temporary files and mock external services rather than requiring credentials
+or live GitHub access.
+
+Build the CLI and documentation before running the browser-free suite:
+
+```bash
+npm run build
+npm run docs:build
+npm run test:regression:node
+```
+
+To run the node and Chromium regression suites together, install Chromium,
+serve the built documentation in a separate terminal, then run:
+
+```bash
+npx playwright install chromium
+npm run docs:serve
+# In another terminal:
+npm run test:regression
+```
+
+Use `npx playwright test --project=chromium <test-file>` to run a specific
+browser test. The accessibility tests require the documentation server.
+The [regression workflow](.github/workflows/README.md#5-regression-tests-regressionyml)
+also runs on GitHub Actions.
 
 ## Code Style
 
