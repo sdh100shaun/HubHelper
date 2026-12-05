@@ -35,7 +35,7 @@ For every event HubHelper looks up the sender's role in that organisation:
 | Sender | Default behaviour |
 | --- | --- |
 | Organisation owner | **Alert** |
-| Role could not be checked (for example, an API error) | **Alert**, so an owner is never missed |
+| Role could not be checked (an API error, or no answer within 1 second in hosted mode) | **Alert**, so an owner is never missed |
 | Member, outside collaborator, bot or app | Logged only |
 
 Set `alert-on: all` in the routing config (or `--alert-on all` locally) to alert on every sender, for
@@ -133,8 +133,15 @@ The hosted receiver is an AWS SAM application in `infra/`. Its README has the fu
    for local listeners.
 
 The stack holds an HTTP API and Lambda for the webhook, a WebSocket API whose `$connect` route requires
-IAM authorisation, and a DynamoDB table of open relay connections. GitHub events never pass through a
-third-party relay such as smee.io.
+IAM authorisation, a DynamoDB table of open relay connections, and a DynamoDB table of handled deliveries
+(see [Redeliveries](#redeliveries)). GitHub events never pass through a third-party relay such as
+smee.io.
+
+To change the stack later, edit the template and run `sam deploy` again. The relay redeploys itself
+when its routes change, so there is no separate step.
+
+GitHub waits 10 seconds for an answer, so the receiver bounds every step: 1 second for the owner
+lookup, 2.5 seconds for the compliance verdict, and 2.5 seconds for each Slack or Teams request.
 
 ## Route alerts to Slack and Teams
 
@@ -170,7 +177,12 @@ it from the environment variable of that name.
   received** template and copy its URL. Your Microsoft 365 admins may need to allow Workflows for the
   team. The older Office 365 connectors are being retired and are not supported.
 
-A failed delivery is retried with backoff; one channel failing never stops the other.
+A failed delivery is retried with backoff, as long as the retry can finish within GitHub's 10-second
+limit. One channel failing never stops the other.
+
+To rotate a webhook URL, update its secret. The hosted receiver caches secrets for 5 minutes, so the new
+URL is used within that time, with no redeploy. Webhook URLs are never written to logs or error
+messages.
 
 ## Listen locally
 
@@ -227,7 +239,15 @@ config, or you will send every alert twice.
 | No deliveries at all | The organisation has not approved the new permissions, or the events are not subscribed |
 | Delivered but no alert | The sender was not an owner (try `--alert-on all` locally with `-v` to see it), or the organisation has no route |
 | Alert in Slack but not Teams | The Teams workflow URL is wrong or Workflows is blocked for the team; the receiver logs the HTTP status |
+| Redelivered but no alert | The delivery was already handled; the receiver answers `duplicate delivery` |
 | Local client keeps reconnecting | Your AWS credentials are missing or expired, or your role lacks `RelayListenerPolicy` |
 
+### Redeliveries
+
 GitHub does not retry failed deliveries on its own. After an outage, redeliver them from the app's
-**Recent deliveries** page.
+**Recent deliveries** page. Redelivering is safe:
+
+- A delivery that already alerted, or was only logged, is skipped as a duplicate, whichever Lambda
+  instance handles it. Handled delivery IDs are kept for four days, longer than GitHub keeps deliveries.
+- A delivery whose alert reached no Slack or Teams destination is not recorded, so redelivering it
+  alerts again.
