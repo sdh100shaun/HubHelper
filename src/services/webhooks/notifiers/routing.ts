@@ -29,7 +29,7 @@ export const alertRoutingSchema = z
   .superRefine((config, ctx) => {
     config.routes.forEach((route, index) => {
       for (const name of route.destinations) {
-        if (!(name in config.destinations)) {
+        if (!Object.hasOwn(config.destinations, name)) {
           ctx.addIssue({
             code: 'custom',
             path: ['routes', index, 'destinations'],

@@ -27,7 +27,8 @@ export function buildSlackMessage(alert: ProtectionAlert): Record<string, unknow
   ].filter(Boolean);
 
   return {
-    text: `${icon} ${alert.title}`,
+    // The title holds user-controlled names, so it is escaped like the summary.
+    text: `${icon} ${escapeMrkdwn(alert.title)}`,
     blocks: [
       {
         type: 'header',

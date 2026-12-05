@@ -40,6 +40,11 @@ describe('buildSlackMessage', () => {
     expect(json).not.toContain('<!channel>');
   });
 
+  it('escapes the title in the notification fallback text', () => {
+    const message = buildSlackMessage(sampleAlert({ title: 'Ruleset "<!channel>" deleted' }));
+    expect(message.text).toBe(':rotating_light: Ruleset "&lt;!channel&gt;" deleted');
+  });
+
   it('uses a warning icon for medium severity and handles organisation-wide changes', () => {
     const message = buildSlackMessage(
       sampleAlert({ severity: 'medium', repository: undefined, links: { auditLog: 'https://x' } })
@@ -237,6 +242,27 @@ describe('withRetry', () => {
       })
     ).rejects.toThrow();
     expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start an attempt when the backoff timer fires late', async () => {
+    let clock = 0;
+    const operation = jest.fn(async () => {
+      clock += 2_500;
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        baseDelayMs: 500,
+        budgetMs: 6_000,
+        attemptTimeoutMs: 2_500,
+        // Asked for 500 ms, woken after 1.5 s: 2.5 + 1.5 + 2.5 would overrun 6 s.
+        sleep: async () => {
+          clock += 1_500;
+        },
+        now: () => clock,
+      })
+    ).rejects.toThrow('HTTP 500');
+    expect(operation).toHaveBeenCalledTimes(1);
   });
 
   it('really waits between attempts by default', async () => {
