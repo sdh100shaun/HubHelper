@@ -55,7 +55,7 @@ customScripts: '<script src="assets/js/landing.js" defer></script>'
       <span class="terminal-dot terminal-dot--green" aria-hidden="true"></span>
       <span class="terminal-title">Terminal</span>
     </div>
-    <pre class="terminal-body"><span class="t-dim">$ </span><span class="t-green">npx @sdh100shaun/hubhelper analyze \</span>
+    <pre class="terminal-body" tabindex="0" role="region" aria-label="Example analysis output"><span class="t-dim">$ </span><span class="t-green">npx @sdh100shaun/hubhelper analyze \</span>
   <span class="t-green">--org acme-corp --html report.html</span>
 
 <span class="t-blue">✔ </span>Fetching 45 repositories…
@@ -185,7 +185,7 @@ Violations</span></div>
             </span>
           </div>
           <div aria-live="polite" aria-atomic="true">
-            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="0"><span class="t-dim">════════════════════════════════════════════════════════════════
+            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="0" tabindex="0" role="region" aria-label="Critical issues scenario output"><span class="t-dim">════════════════════════════════════════════════════════════════
 </span><span class="t-bold t-blue">  GitHub Organization Security Analysis
 </span><span class="t-dim">════════════════════════════════════════════════════════════════
 
@@ -205,7 +205,7 @@ Violations</span></div>
 </span><span class="t-dim">  3. <span class="t-light">Enable branch protection rules across all repos
 </span></span><span class="t-dim">  4. <span class="t-light">Re-enable GitHub Actions on 5 repositories
 </span></span></pre>
-            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="1" hidden><span class="t-dim">════════════════════════════════════════════════════════════════
+            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="1" tabindex="0" role="region" aria-label="High risk scenario output" hidden><span class="t-dim">════════════════════════════════════════════════════════════════
 </span><span class="t-bold t-blue">  GitHub Organization Security Analysis
 </span><span class="t-dim">════════════════════════════════════════════════════════════════
 
@@ -225,7 +225,7 @@ Violations</span></div>
 </span></span><span class="t-dim">  3. <span class="t-light">Configure Dependabot for dependency updates
 </span></span><span class="t-dim">  4. <span class="t-light">Consider CODEOWNERS for critical paths
 </span></span></pre>
-            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="2" hidden><span class="t-dim">════════════════════════════════════════════════════════════════
+            <pre class="terminal-body terminal-body--wrap" data-scenario-panel="2" tabindex="0" role="region" aria-label="Low risk scenario output" hidden><span class="t-dim">════════════════════════════════════════════════════════════════
 </span><span class="t-bold t-blue">  GitHub Organization Security Analysis
 </span><span class="t-dim">════════════════════════════════════════════════════════════════
 
