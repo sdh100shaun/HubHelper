@@ -33,14 +33,13 @@ export async function fetchRepositoryWithProtection(
 
   const [rules, classic] = await Promise.all([
     // "Get rules for a branch" returns only rules from active rulesets: evaluate mode is excluded.
-    octokit
-      .request('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
-        owner,
-        repo,
-        branch,
-        per_page: 100,
-      })
-      .then((response) => response.data as BranchRule[]),
+    // Paginated: a branch can match more than one page of rules.
+    octokit.paginate('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
+      owner,
+      repo,
+      branch,
+      per_page: 100,
+    }) as Promise<BranchRule[]>,
     octokit.rest.repos
       .getBranchProtection({ owner, repo, branch })
       .then((response) => response.data as ClassicProtection)

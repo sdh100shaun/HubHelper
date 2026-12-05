@@ -64,6 +64,10 @@ export async function withRetry<T>(
         throw error;
       }
       await sleep(delay);
+      // Timers can fire late; give up rather than start an attempt that cannot finish in time.
+      if (now() + attemptTimeoutMs > deadline) {
+        throw error;
+      }
     }
   }
 }

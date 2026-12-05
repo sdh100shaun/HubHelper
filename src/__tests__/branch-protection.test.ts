@@ -215,11 +215,10 @@ describe('mergeProtection', () => {
 
 describe('fetchRepositoryWithProtection', () => {
   function octokit(classic: () => Promise<unknown>) {
-    const request = jest.fn(async () => ({
-      data: [{ type: 'deletion', ruleset_id: 9 }],
-    }));
+    // paginate returns every page's items as one array.
+    const paginate = jest.fn(async () => [{ type: 'deletion', ruleset_id: 9 }]);
     const client = {
-      request,
+      paginate,
       rest: {
         repos: {
           get: jest.fn(async () => ({
@@ -235,15 +234,15 @@ describe('fetchRepositoryWithProtection', () => {
         },
       },
     } as unknown as Octokit;
-    return { client, request };
+    return { client, paginate };
   }
 
   it('reads the default branch, its rules and its classic protection', async () => {
-    const { client, request } = octokit(async () => ({
+    const { client, paginate } = octokit(async () => ({
       data: { required_pull_request_reviews: { required_approving_review_count: 1 } },
     }));
     const result = await fetchRepositoryWithProtection(client, 'acme/api');
-    expect(request).toHaveBeenCalledWith('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
+    expect(paginate).toHaveBeenCalledWith('GET /repos/{owner}/{repo}/rules/branches/{branch}', {
       owner: 'acme',
       repo: 'api',
       branch: 'trunk',

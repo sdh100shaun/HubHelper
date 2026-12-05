@@ -35,6 +35,7 @@ function engineReturning(partial: Partial<PolicyEngineResult>, loadError?: Error
       issues: [],
       notAssessedControlIds: [],
       statistics: { controlsEvaluated: 1 },
+      policy: { controls: [{ id: 'HH-GH-021', state: 'active' }] },
       ...partial,
     })),
   };
@@ -56,6 +57,43 @@ function service(engine: VerdictEngine, fetchRepository = jest.fn(async () => re
 }
 
 describe('ComplianceVerdictService', () => {
+  it('does not call a profile compliant when it has controls the webhook cannot assess', async () => {
+    const engine = engineReturning({
+      statistics: { controlsEvaluated: 3 } as PolicyEngineResult['statistics'],
+      policy: {
+        controls: [
+          { id: 'HH-GH-021', state: 'active' },
+          { id: 'HH-GH-004', state: 'active' },
+          { id: 'HH-GH-001', state: 'review' },
+          { id: 'HH-GH-005', state: 'disabled' },
+        ],
+      } as unknown as PolicyEngineResult['policy'],
+    });
+    await expect(service(engine).svc.check(change)).resolves.toEqual({
+      status: 'not-assessed',
+      reason:
+        'the profile includes controls a protection change cannot assess: HH-GH-004, HH-GH-001',
+      findings: [],
+    });
+  });
+
+  it('ignores findings from controls the webhook cannot assess', async () => {
+    const engine = engineReturning({
+      issues: [
+        {
+          type: 'disabled-actions',
+          severity: 'high',
+          repository: 'acme/api',
+          description: 'from placeholder data',
+        },
+      ] as PolicyEngineResult['issues'],
+    });
+    await expect(service(engine).svc.check(change)).resolves.toEqual({
+      status: 'compliant',
+      findings: [],
+    });
+  });
+
   it('is compliant when no control finds an issue', async () => {
     const engine = engineReturning({});
     const { svc, clientFor, fetchRepository } = service(engine);
