@@ -237,10 +237,19 @@ Resources:
       ApiId: !Ref RelayWebSocketApi
       RouteKey: $default
       Target: !Sub integrations/${MessageIntegration}
+      # Without a route response API Gateway drops the Lambda's reply (pong, errors).
+      RouteResponseSelectionExpression: $default
+
+  DefaultRouteResponse:
+    Type: AWS::ApiGatewayV2::RouteResponse
+    Properties:
+      ApiId: !Ref RelayWebSocketApi
+      RouteId: !Ref DefaultRoute
+      RouteResponseKey: $default
 
   RelayDeployment:
     Type: AWS::ApiGatewayV2::Deployment
-    DependsOn: [ConnectRoute, DisconnectRoute, DefaultRoute]
+    DependsOn: [ConnectRoute, DisconnectRoute, DefaultRoute, DefaultRouteResponse]
     Properties:
       ApiId: !Ref RelayWebSocketApi
 
