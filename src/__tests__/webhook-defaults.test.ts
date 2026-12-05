@@ -2,7 +2,9 @@ import { describe, expect, it } from '@jest/globals';
 import {
   API_GATEWAY_IDLE_TIMEOUT_MS,
   API_GATEWAY_MAX_CONNECTION_SECONDS,
+  DELIVERY_LEDGER_TTL_SECONDS,
   GITHUB_DELIVERY_TIMEOUT_MS,
+  GITHUB_REDELIVERY_WINDOW_SECONDS,
   HOSTED_NOTIFIER_BUDGET_MS,
   HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
   HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
@@ -44,6 +46,10 @@ describe('webhook defaults', () => {
 
   it('keeps connection records longer than a connection can live', () => {
     expect(RELAY_CONNECTION_TTL_SECONDS).toBeGreaterThan(API_GATEWAY_MAX_CONNECTION_SECONDS);
+  });
+
+  it('remembers handled deliveries for as long as GitHub allows redelivery', () => {
+    expect(DELIVERY_LEDGER_TTL_SECONDS).toBeGreaterThan(GITHUB_REDELIVERY_WINDOW_SECONDS);
   });
 
   it('backs off from a short delay to a longer cap', () => {

@@ -71,6 +71,23 @@ Resources:
       SSESpecification:
         SSEEnabled: true
 
+  # Handled delivery IDs, so a redelivery is recognised by every Lambda instance.
+  DeliveriesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deliveryId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deliveryId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+      SSESpecification:
+        SSEEnabled: true
+
   # ---------------------------------------------------------------------------
   # Webhook receiver (public HTTPS endpoint GitHub posts to)
   # ---------------------------------------------------------------------------
@@ -98,9 +115,12 @@ Resources:
           ALERT_ROUTING_YAML: !Ref AlertRoutingYaml
           COMPLIANCE_PROFILE: !Ref ComplianceProfile
           RELAY_ENDPOINT: !Sub https://${RelayWebSocketApi}.execute-api.${AWS::Region}.amazonaws.com/${StageName}
+          DELIVERIES_TABLE: !Ref DeliveriesTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ConnectionsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DeliveriesTable
         - Statement:
             - Effect: Allow
               Action: secretsmanager:GetSecretValue
@@ -209,18 +229,15 @@ Resources:
       RouteId: !Ref DefaultRoute
       RouteResponseKey: $default
 
-  RelayDeployment:
-    Type: AWS::ApiGatewayV2::Deployment
+  # AutoDeploy redeploys the stage whenever a route or integration changes;
+  # a fixed Deployment resource would keep serving the first configuration.
+  RelayStage:
+    Type: AWS::ApiGatewayV2::Stage
     DependsOn: [ConnectRoute, DisconnectRoute, DefaultRoute, DefaultRouteResponse]
     Properties:
       ApiId: !Ref RelayWebSocketApi
-
-  RelayStage:
-    Type: AWS::ApiGatewayV2::Stage
-    Properties:
-      ApiId: !Ref RelayWebSocketApi
       StageName: !Ref StageName
-      DeploymentId: !Ref RelayDeployment
+      AutoDeploy: true
       DefaultRouteSettings:
         ThrottlingBurstLimit: 20
         ThrottlingRateLimit: 10

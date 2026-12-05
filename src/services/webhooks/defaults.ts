@@ -81,3 +81,7 @@ export const SECRET_CACHE_TTL_MS = 5 * 60_000;
 export const DELIVERY_DEDUPE_WINDOW = 1_000;
 /** Relay connection rows outlive API Gateway's 2-hour limit by an hour, then expire. */
 export const RELAY_CONNECTION_TTL_SECONDS = API_GATEWAY_MAX_CONNECTION_SECONDS + 60 * 60;
+/** How long GitHub keeps a delivery available to redeliver. */
+export const GITHUB_REDELIVERY_WINDOW_SECONDS = 3 * 24 * 60 * 60;
+/** Handled-delivery rows outlive GitHub's redelivery window by a day, then expire. */
+export const DELIVERY_LEDGER_TTL_SECONDS = GITHUB_REDELIVERY_WINDOW_SECONDS + 24 * 60 * 60;
