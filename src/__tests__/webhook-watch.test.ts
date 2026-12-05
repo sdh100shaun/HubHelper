@@ -95,6 +95,61 @@ describe('WebhookWatchRunner', () => {
     await expect(done).resolves.toBeUndefined();
   });
 
+  it('handles deliveries that arrive on the relay socket', async () => {
+    const { runner, sockets } = await started();
+    sockets[0].onmessage?.({
+      data: JSON.stringify(message('branch_protection_rule', 'branch-protection-rule-deleted')),
+    });
+    while (!output().includes('ALERT')) await new Promise((resolve) => setImmediate(resolve));
+    expect(output()).toContain('Branch protection rule "main" deleted in example-org/api');
+    runner.stop();
+  });
+
+  it('warns when a relayed delivery cannot be handled', async () => {
+    const { runner, sockets } = await started();
+    jest.spyOn(runner, 'process').mockRejectedValueOnce(new Error('boom'));
+    sockets[0].onmessage?.({
+      data: JSON.stringify(
+        message('branch_protection_rule', 'branch-protection-rule-deleted', 'd-9')
+      ),
+    });
+    while (warn.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+    expect(String(warn.mock.calls[0][0])).toContain('Failed to handle delivery d-9: boom');
+    runner.stop();
+  });
+
+  it('signs the relay URL with AWS credentials by default', async () => {
+    const saved = { ...process.env };
+    process.env.AWS_ACCESS_KEY_ID = 'AKIDEXAMPLE';
+    process.env.AWS_SECRET_ACCESS_KEY = 'test-secret';
+    const urls: string[] = [];
+    const runner = new WebhookWatchRunner(
+      {
+        relayUrl: RELAY_URL,
+        authConfig: { mode: 'pat', token: 'ghp_x' },
+        organisations: [],
+        alertOn: 'owners',
+        verbose: false,
+      },
+      {
+        createSocket: (url) => {
+          urls.push(url);
+          return new FakeSocket(url);
+        },
+        ownerLookup: new OwnerLookup({ getRole: async () => 'member' }),
+      }
+    );
+    try {
+      const done = runner.start();
+      while (urls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+      expect(urls[0]).toContain('X-Amz-Signature=');
+      runner.stop();
+      await done;
+    } finally {
+      process.env = saved;
+    }
+  });
+
   it('prints owner changes as alerts and member changes as logged lines', async () => {
     const { runner } = await started();
     const alert = await runner.process(
