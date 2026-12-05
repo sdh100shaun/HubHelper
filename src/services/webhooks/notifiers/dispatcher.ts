@@ -44,16 +44,20 @@ export class NotificationDispatcher {
   }
 
   private async deliver(name: string, alert: ProtectionAlert): Promise<DeliveryResult> {
-    const channel = this.options.routing.destinations[name].type;
+    const config = this.options.routing.destinations[name];
+    const channel = config.type;
+    let url: string | undefined;
     try {
-      const notifier = await this.buildNotifier(name);
+      url = await this.options.secrets.resolve(config['webhook-url-secret']);
+      const notifier = this.buildNotifier(name, url);
       await withRetry(() => notifier.send(alert), {
         attemptTimeoutMs: this.httpTimeoutMs,
         ...this.options.retry,
       });
       return { destination: name, channel, ok: true };
     } catch (error) {
-      const message = (error as Error).message;
+      // The URL is a secret, and fetch can echo it (e.g. "Failed to parse URL from …").
+      const message = redact((error as Error).message, url);
       this.logger.warn(`Alert ${alert.id} not delivered to ${name} (${channel}): ${message}`);
       return { destination: name, channel, ok: false, error: message };
     }
@@ -64,9 +68,8 @@ export class NotificationDispatcher {
    * secret resolver, whose own cache expires, so a rotated webhook URL takes
    * effect without a restart.
    */
-  private async buildNotifier(name: string): Promise<AlertNotifier> {
+  private buildNotifier(name: string, url: string): AlertNotifier {
     const config = this.options.routing.destinations[name];
-    const url = await this.options.secrets.resolve(config['webhook-url-secret']);
     if (this.options.createNotifier) {
       return this.options.createNotifier(name, config, url);
     }
@@ -74,4 +77,9 @@ export class NotificationDispatcher {
       ? new SlackNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs)
       : new TeamsNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs);
   }
+}
+
+/** Remove a secret webhook URL from an error message before it is logged or returned. */
+export function redact(message: string, url: string | undefined): string {
+  return url ? message.split(url).join('[webhook URL]') : message;
 }
