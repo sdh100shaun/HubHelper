@@ -187,6 +187,39 @@ describe('WebhookEventHandler', () => {
     expect(getRole).toHaveBeenCalledTimes(1);
   });
 
+  it('treats a delivery another instance handled as a duplicate', async () => {
+    const seen = jest.fn(async (id: string) => id === 'elsewhere');
+    const { handler, getRole } = handlerWith(undefined, { ledger: { seen } });
+    const result = await handler.handle(
+      signedRequest('branch_protection_rule', 'branch-protection-rule-deleted', 'elsewhere')
+    );
+    expect(result).toEqual({ status: 'duplicate', deliveryId: 'elsewhere' });
+    expect(seen).toHaveBeenCalledWith('elsewhere');
+    expect(getRole).not.toHaveBeenCalled();
+  });
+
+  it('handles the delivery when the ledger cannot be read, and warns', async () => {
+    const seen = jest.fn(async (): Promise<boolean> => {
+      throw new Error('throttled');
+    });
+    const { handler, logger } = handlerWith(undefined, { ledger: { seen } });
+    const result = await handler.handle(
+      signedRequest('branch_protection_rule', 'branch-protection-rule-deleted', 'x')
+    );
+    expect(result.status).toBe('alert');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not check delivery x for duplicates: throttled'
+    );
+  });
+
+  it('handles a forgotten delivery again', async () => {
+    const { handler } = handlerWith();
+    const request = signedRequest('branch_protection_rule', 'branch-protection-rule-deleted', 'f');
+    await handler.handle(request);
+    handler.forget('f');
+    expect((await handler.handle(request)).status).toBe('alert');
+  });
+
   it('forgets the oldest delivery once the window is full', async () => {
     const { handler } = handlerWith(undefined, { dedupeWindow: 1 });
     const first = signedRequest('branch_protection_rule', 'branch-protection-rule-deleted', 'a');

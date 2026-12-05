@@ -9,7 +9,9 @@ import { OwnerLookup } from '../services/webhooks/owner-lookup.js';
 import type { ProtectionAlert, WebhookLogger } from '../services/webhooks/types.js';
 import { signedRequest, TEST_WEBHOOK_SECRET } from './helpers/webhook-fixtures.js';
 
-function setup(options: { relay?: boolean; dispatchFails?: boolean } = {}) {
+function setup(
+  options: { relay?: boolean; dispatchFails?: boolean; results?: DeliveryResult[] } = {}
+) {
   const handler = new WebhookEventHandler({
     ownerLookup: new OwnerLookup({
       getRole: async (_org, login) => (login === 'owner-user' ? 'admin' : 'member'),
@@ -18,6 +20,7 @@ function setup(options: { relay?: boolean; dispatchFails?: boolean } = {}) {
   });
   const dispatch = jest.fn(async (_alert: ProtectionAlert): Promise<DeliveryResult[]> => {
     if (options.dispatchFails) throw new Error('routing broken');
+    if (options.results) return options.results;
     return [
       { destination: 's', channel: 'slack', ok: true },
       { destination: 't', channel: 'teams', ok: false, error: 'HTTP 500' },
@@ -25,13 +28,15 @@ function setup(options: { relay?: boolean; dispatchFails?: boolean } = {}) {
   });
   const broadcast = jest.fn(async () => ({ sent: 1, removed: 0, failed: 0 }));
   const logger: WebhookLogger = { info: jest.fn(), warn: jest.fn() };
+  const record = jest.fn(async (_id: string) => {});
   const receive = createReceiver({
     handler,
     dispatcher: { dispatch },
     relay: options.relay === false ? undefined : { broadcast },
+    ledger: { record },
     logger,
   });
-  return { receive, dispatch, broadcast, logger };
+  return { receive, dispatch, broadcast, logger, record };
 }
 
 function httpEvent(event: string, fixture: string, base64 = false) {
@@ -111,6 +116,48 @@ describe('createReceiver', () => {
     const again = await receive(event);
     expect(JSON.parse(again.body).message).toBe('duplicate delivery');
     expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a delivery once an alert reaches a destination', async () => {
+    const { receive, record } = setup();
+    await receive(httpEvent('branch_protection_rule', 'branch-protection-rule-deleted'));
+    expect(record).toHaveBeenCalledWith('delivery-branch-protection-rule-deleted');
+  });
+
+  it('records logged changes', async () => {
+    const { receive, record } = setup();
+    await receive(httpEvent('branch_protection_rule', 'branch-protection-rule-edited'));
+    expect(record).toHaveBeenCalledWith('delivery-branch-protection-rule-edited');
+  });
+
+  it('lets a redelivery try again when every destination failed', async () => {
+    const { receive, dispatch, record } = setup({
+      results: [{ destination: 's', channel: 'slack', ok: false, error: 'HTTP 500' }],
+    });
+    const event = httpEvent('branch_protection_rule', 'branch-protection-rule-deleted');
+    await receive(event);
+    const again = await receive(event);
+    expect(JSON.parse(again.body).message).toBe('alerted');
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it('records a delivery for an organisation with no destinations', async () => {
+    const { receive, record } = setup({ results: [] });
+    await receive(httpEvent('branch_protection_rule', 'branch-protection-rule-deleted'));
+    expect(record).toHaveBeenCalledTimes(1);
+  });
+
+  it('still answers 202 when the ledger cannot be written, and logs it', async () => {
+    const { receive, record, logger } = setup();
+    record.mockRejectedValueOnce(new Error('throttled'));
+    const result = await receive(
+      httpEvent('branch_protection_rule', 'branch-protection-rule-deleted')
+    );
+    expect(result.statusCode).toBe(202);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not record delivery delivery-branch-protection-rule-deleted: throttled'
+    );
   });
 
   it('still answers 202 when alerting fails, and logs it', async () => {
