@@ -1,6 +1,6 @@
 # HubHelper Watch: Org Monitoring Plan
 
-**Status:** In progress (phase 1, steps 1–4 implemented)
+**Status:** In progress (phase 1 implemented; roll-out guide in the docs site)
 **Last Updated:** 2026-12-04
 
 ## Context
@@ -102,7 +102,7 @@ The work runs in order, each step usable on its own; no dates are set yet. Hoste
 2. **Notifiers:** Slack and Teams adapters plus per-organisation routing config (`src/services/webhooks/notifiers/`, example in `config/alert-routing.example.yaml`)
 3. **Hosted mode:** Lambda behind API Gateway, WebSocket API and DynamoDB connection table, secrets in a secrets store, deployed as infrastructure as code (`src/hosted/`, AWS SAM template in `infra/`)
 4. **Local mode:** `hubhelper watch --mode webhook` running the core against events streamed over the WebSocket relay, leaving the existing polling mode unchanged (`src/services/webhook-watch.ts`, `src/services/webhooks/relay-client.ts`)
-5. **Roll-out:** update the GitHub App's event subscriptions and permissions, install on each organisation, start with one and widen
+5. **Roll-out:** update the GitHub App's event subscriptions and permissions, install on each organisation, start with one and widen (runbook: `website/content/docs/features/webhook-monitoring.md`)
 6. **Phase 2:** call the existing scanner for the changed repository and add a compliant or non-compliant verdict to the alert
 
 ## Risks and open questions
@@ -135,7 +135,7 @@ Points found while reviewing this plan against the GitHub webhook and API Gatewa
 | The membership API also returns pending invitations, with the role the person was invited to | Only `state: active` counts; pending is treated as not a member |
 | Bots and apps are never members, and a failed lookup must not hide an owner | `Bot` senders are classed without an API call; a failed lookup returns `unknown`, which alerts and is not cached |
 | Enterprise owners who are not organisation members return 404 and would only be logged | Covered by the existing open question on non-owner changes; `alertOn: all` alerts on every sender |
-| GitHub redelivers failed deliveries and operators can redeliver by hand | Deliveries are de-duplicated on `X-GitHub-Delivery` |
+| GitHub redelivers failed deliveries and operators can redeliver by hand | Deliveries are de-duplicated on `X-GitHub-Delivery` within each running instance; a redelivery that reaches a different Lambda instance alerts again (a DynamoDB conditional write would close this if it matters) |
 | The signature must be computed over the raw body; API Gateway may base64-encode it | The handler verifies the exact bytes received; the Lambda decodes `isBase64Encoded` bodies first |
 | GitHub expects a response within 10 seconds | Notifier retries run inside a fixed time budget so the receiver answers in time |
 | API Gateway WebSocket messages are limited to 128 KB and connections last at most 2 hours | Larger events are not relayed (they are still alerted by the hosted receiver); the client reconnects on close as well as idle timeout |
