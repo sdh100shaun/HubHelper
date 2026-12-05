@@ -1,3 +1,4 @@
+import { NOTIFIER_HTTP_TIMEOUT_MS } from '../defaults.js';
 import type { ProtectionAlert, WebhookLogger } from '../types.js';
 import { silentLogger } from '../types.js';
 import type { FetchLike } from './http.js';
@@ -14,6 +15,8 @@ export interface NotificationDispatcherOptions {
   retry?: RetryOptions;
   logger?: WebhookLogger;
   fetchImpl?: FetchLike;
+  /** Timeout for one request to Slack or Teams. Default {@link NOTIFIER_HTTP_TIMEOUT_MS}. */
+  httpTimeoutMs?: number;
   /** Override notifier construction, e.g. in tests or to add a channel. */
   createNotifier?: (name: string, config: DestinationConfig, url: string) => AlertNotifier;
 }
@@ -27,8 +30,11 @@ export class NotificationDispatcher {
   private readonly notifiers = new Map<string, Promise<AlertNotifier>>();
   private readonly logger: WebhookLogger;
 
+  private readonly httpTimeoutMs: number;
+
   constructor(private readonly options: NotificationDispatcherOptions) {
     this.logger = options.logger ?? silentLogger;
+    this.httpTimeoutMs = options.httpTimeoutMs ?? NOTIFIER_HTTP_TIMEOUT_MS;
   }
 
   async dispatch(alert: ProtectionAlert): Promise<DeliveryResult[]> {
@@ -44,7 +50,10 @@ export class NotificationDispatcher {
     const channel = this.options.routing.destinations[name].type;
     try {
       const notifier = await this.notifierFor(name);
-      await withRetry(() => notifier.send(alert), this.options.retry);
+      await withRetry(() => notifier.send(alert), {
+        attemptTimeoutMs: this.httpTimeoutMs,
+        ...this.options.retry,
+      });
       return { destination: name, channel, ok: true };
     } catch (error) {
       const message = (error as Error).message;
@@ -71,7 +80,7 @@ export class NotificationDispatcher {
       return this.options.createNotifier(name, config, url);
     }
     return config.type === 'slack'
-      ? new SlackNotifier(name, url, this.options.fetchImpl)
-      : new TeamsNotifier(name, url, this.options.fetchImpl);
+      ? new SlackNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs)
+      : new TeamsNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs);
   }
 }

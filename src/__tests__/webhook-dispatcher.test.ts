@@ -11,27 +11,9 @@ import { EnvSecretResolver } from '../services/webhooks/notifiers/secrets.js';
 import type { AlertNotifier } from '../services/webhooks/notifiers/types.js';
 import type { WebhookLogger } from '../services/webhooks/types.js';
 import { sampleAlert } from './helpers/webhook-alerts.js';
+import { loadRoutingFixture } from './helpers/webhook-fixtures.js';
 
-const ROUTING_YAML = `
-version: 1
-destinations:
-  sec-slack:
-    type: slack
-    webhook-url-secret: SLACK_URL
-  sec-teams:
-    type: teams
-    webhook-url-secret: TEAMS_URL
-  labs-slack:
-    type: slack
-    webhook-url-secret: LABS_SLACK_URL
-routes:
-  - organisations: [Example-Org]
-    destinations: [sec-slack, sec-teams]
-  - organisations: [example-org, labs]
-    destinations: [labs-slack, sec-slack]
-  - organisations: ["*"]
-    destinations: [sec-slack]
-`;
+const ROUTING_YAML = loadRoutingFixture('multi-org');
 
 const ENV = {
   SLACK_URL: 'https://hooks.slack.com/services/a',
@@ -138,6 +120,26 @@ describe('NotificationDispatcher', () => {
     });
     return { dispatcher, logger };
   }
+
+  it('applies its HTTP timeout to each request and to the retry budget', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    const fetchImpl = jest.fn<FetchLike>(async () => ({ ok: false, status: 500 }));
+    const dispatcher = new NotificationDispatcher({
+      routing: parseAlertRouting(ROUTING_YAML),
+      secrets: new EnvSecretResolver(ENV),
+      // 100 ms delay + 950 ms attempt overruns a 1 s budget, so nothing is retried.
+      retry: { sleep: noSleep, baseDelayMs: 100, budgetMs: 1000 },
+      httpTimeoutMs: 950,
+      fetchImpl,
+    });
+    try {
+      await dispatcher.dispatch(sampleAlert());
+      expect(timeout).toHaveBeenCalledWith(950);
+      expect(fetchImpl).toHaveBeenCalledTimes(3); // one attempt per destination
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 
   it('sends to every routed destination', async () => {
     const fetchImpl = jest.fn<FetchLike>(async () => ({ ok: true, status: 200 }));

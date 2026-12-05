@@ -1,4 +1,5 @@
 import { GetSecretValueCommand, type SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
+import { SECRET_CACHE_TTL_MS } from '../services/webhooks/defaults.js';
 import type { SecretResolver } from '../services/webhooks/notifiers/secrets.js';
 
 /**
@@ -26,7 +27,7 @@ export class SecretsManagerResolver implements SecretResolver {
     }
     this.cache.set(name, {
       value: result.SecretString,
-      expiresAt: now + (this.options.ttlMs ?? 5 * 60_000),
+      expiresAt: now + (this.options.ttlMs ?? SECRET_CACHE_TTL_MS),
     });
     return result.SecretString;
   }

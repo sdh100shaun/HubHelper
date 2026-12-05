@@ -11,6 +11,11 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createInstallationClientFactory } from '../services/github-auth.js';
 import { ComplianceVerdictService } from '../services/webhooks/compliance-verdict.js';
+import {
+  HOSTED_NOTIFIER_BUDGET_MS,
+  HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
+  HOSTED_VERDICT_TIMEOUT_MS,
+} from '../services/webhooks/defaults.js';
 import { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
 import { parseAlertRouting } from '../services/webhooks/notifiers/routing.js';
@@ -84,11 +89,13 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     dispatcher: new NotificationDispatcher({
       routing,
       secrets: notifierSecrets,
-      // Leaves room for the verdict inside GitHub's 10-second delivery timeout.
-      retry: { budgetMs: 6_000 },
+      // Shares GitHub's 10-second delivery timeout with the verdict (see defaults.ts).
+      retry: { budgetMs: HOSTED_NOTIFIER_BUDGET_MS },
+      httpTimeoutMs: HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
       logger: cloudWatchLogger,
     }),
     verdict,
+    verdictTimeoutMs: HOSTED_VERDICT_TIMEOUT_MS,
     relay,
     logger: cloudWatchLogger,
   });

@@ -1,42 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
 import { buildProtectionAlert, describeRole } from '../services/webhooks/alert-builder.js';
-import type { ProtectionChange } from '../services/webhooks/types.js';
+import { sampleAlert, sampleChange } from './helpers/webhook-alerts.js';
 
-const base: ProtectionChange = {
-  deliveryId: 'd-1',
-  event: 'branch_protection_rule',
-  action: 'deleted',
-  organisation: 'example-org',
-  repository: 'example-org/api',
-  repositoryUrl: 'https://github.com/example-org/api',
-  target: { kind: 'branch-protection-rule', name: 'main', id: 1 },
-  sender: { login: 'owner-user', type: 'User' },
-  occurredAt: '2026-12-01T09:30:12.000Z',
-  changedFields: [],
-};
+const base = sampleChange();
 
 describe('buildProtectionAlert', () => {
   it('builds a high severity alert for a deleted rule', () => {
-    expect(buildProtectionAlert(base, 'owner')).toEqual({
-      id: 'd-1',
-      severity: 'high',
-      title: 'Branch protection rule "main" deleted in example-org/api',
-      summary:
-        '@owner-user (organisation owner) deleted branch protection rule "main" in example-org/api.',
-      organisation: 'example-org',
-      repository: 'example-org/api',
-      targetLabel: 'branch protection rule "main"',
-      action: 'deleted',
-      actor: 'owner-user',
-      actorRole: 'owner',
-      occurredAt: '2026-12-01T09:30:12.000Z',
-      changedFields: [],
-      links: {
-        setting: 'https://github.com/example-org/api/settings/branches',
-        auditLog:
-          'https://github.com/organizations/example-org/settings/audit-log?q=actor%3Aowner-user',
-      },
-    });
+    expect(buildProtectionAlert(base, 'owner')).toEqual(sampleAlert());
   });
 
   it('names the changed fields of an edit and rates it medium', () => {

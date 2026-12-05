@@ -4,6 +4,7 @@ import {
   PutItemCommand,
   ScanCommand,
 } from '@aws-sdk/client-dynamodb';
+import { RELAY_CONNECTION_TTL_SECONDS } from '../services/webhooks/defaults.js';
 
 /** Open relay connections. */
 export interface ConnectionStore {
@@ -11,9 +12,6 @@ export interface ConnectionStore {
   remove(connectionId: string): Promise<void>;
   list(): Promise<string[]>;
 }
-
-/** API Gateway closes WebSocket connections after two hours; keep rows a little longer. */
-const CONNECTION_TTL_SECONDS = 3 * 60 * 60;
 
 /**
  * DynamoDB-backed store keyed on `connectionId`. Rows carry an `expiresAt` TTL
@@ -34,7 +32,7 @@ export class DynamoConnectionStore implements ConnectionStore {
         Item: {
           connectionId: { S: connectionId },
           connectedAt: { N: String(nowSeconds) },
-          expiresAt: { N: String(nowSeconds + CONNECTION_TTL_SECONDS) },
+          expiresAt: { N: String(nowSeconds + RELAY_CONNECTION_TTL_SECONDS) },
           ...(principal ? { principal: { S: principal } } : {}),
         },
       })

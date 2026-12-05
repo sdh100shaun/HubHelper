@@ -2,6 +2,7 @@ import {
   type ComplianceVerdictService,
   withComplianceVerdict,
 } from '../services/webhooks/compliance-verdict.js';
+import { HOSTED_VERDICT_TIMEOUT_MS } from '../services/webhooks/defaults.js';
 import type { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import type { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
 import { silentLogger, type WebhookLogger } from '../services/webhooks/types.js';
@@ -13,6 +14,8 @@ export interface ReceiverDependencies {
   dispatcher: Pick<NotificationDispatcher, 'dispatch'>;
   /** Optional phase 2 check that adds a compliance verdict to each alert. */
   verdict?: Pick<ComplianceVerdictService, 'check'>;
+  /** Longest the verdict may hold up an alert. Default {@link HOSTED_VERDICT_TIMEOUT_MS}. */
+  verdictTimeoutMs?: number;
   /** Optional: without a relay, the receiver only alerts. */
   relay?: Pick<RelayBroadcaster, 'broadcast'>;
   logger?: WebhookLogger;
@@ -59,7 +62,12 @@ export function createReceiver(deps: ReceiverDependencies) {
 
     if (outcome.status === 'alert') {
       tasks.push(
-        withComplianceVerdict(outcome.alert, change, deps.verdict)
+        withComplianceVerdict(
+          outcome.alert,
+          change,
+          deps.verdict,
+          deps.verdictTimeoutMs ?? HOSTED_VERDICT_TIMEOUT_MS
+        )
           .then((alert) => deps.dispatcher.dispatch(alert))
           .then((results) => {
             const failed = results.filter((r) => !r.ok).length;

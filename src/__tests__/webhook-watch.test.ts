@@ -2,26 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { WebhookReporter } from '../reporters/webhook-reporter.js';
 import { WebhookWatchRunner } from '../services/webhook-watch.js';
 import { OwnerLookup } from '../services/webhooks/owner-lookup.js';
-import type { WebSocketLike } from '../services/webhooks/relay-client.js';
-import type { RelayMessage } from '../services/webhooks/relay-protocol.js';
-import { loadWebhookFixture } from './helpers/webhook-fixtures.js';
+import { FakeSocket, relayFixtureMessage as message } from './helpers/relay-fakes.js';
+import { sampleAlert, sampleChange } from './helpers/webhook-alerts.js';
 
 const RELAY_URL = 'wss://abc123.execute-api.eu-west-2.amazonaws.com/prod';
-
-function message(event: string, fixture: string, deliveryId = fixture): RelayMessage {
-  return { type: 'webhook', deliveryId, event, body: loadWebhookFixture(fixture) };
-}
-
-function fakeSocket(): WebSocketLike {
-  return {
-    onopen: null,
-    onmessage: null,
-    onclose: null,
-    onerror: null,
-    send: () => {},
-    close: () => {},
-  };
-}
 
 describe('WebhookWatchRunner', () => {
   let log: ReturnType<typeof jest.spyOn>;
@@ -49,7 +33,7 @@ describe('WebhookWatchRunner', () => {
       login === 'owner-user' ? ('admin' as const) : ('member' as const)
     )
   ) {
-    const sockets: WebSocketLike[] = [];
+    const sockets: FakeSocket[] = [];
     const runner = new WebhookWatchRunner(
       {
         relayUrl: RELAY_URL,
@@ -62,7 +46,7 @@ describe('WebhookWatchRunner', () => {
       {
         connectUrl: async () => `${RELAY_URL}?signed=1`,
         createSocket: () => {
-          const socket = fakeSocket();
+          const socket = new FakeSocket();
           sockets.push(socket);
           return socket;
         },
@@ -158,7 +142,7 @@ describe('WebhookWatchRunner', () => {
 
   it('adds a compliance verdict when a profile is configured', async () => {
     const check = jest.fn(async () => ({ status: 'compliant' as const, findings: [] }));
-    const sockets: WebSocketLike[] = [];
+    const sockets: FakeSocket[] = [];
     const runner = new WebhookWatchRunner(
       {
         relayUrl: RELAY_URL,
@@ -171,7 +155,7 @@ describe('WebhookWatchRunner', () => {
       {
         connectUrl: async () => RELAY_URL,
         createSocket: () => {
-          const socket = fakeSocket();
+          const socket = new FakeSocket();
           sockets.push(socket);
           return socket;
         },
@@ -190,7 +174,7 @@ describe('WebhookWatchRunner', () => {
   });
 
   it('builds its own compliance service from the profile path', async () => {
-    const sockets: WebSocketLike[] = [];
+    const sockets: FakeSocket[] = [];
     const runner = new WebhookWatchRunner(
       {
         relayUrl: RELAY_URL,
@@ -203,7 +187,7 @@ describe('WebhookWatchRunner', () => {
       {
         connectUrl: async () => RELAY_URL,
         createSocket: () => {
-          const socket = fakeSocket();
+          const socket = new FakeSocket();
           sockets.push(socket);
           return socket;
         },
@@ -251,7 +235,7 @@ describe('WebhookWatchRunner', () => {
         alertOn: 'owners',
         verbose: false,
       },
-      { connectUrl: async () => RELAY_URL, createSocket: () => fakeSocket() }
+      { connectUrl: async () => RELAY_URL, createSocket: () => new FakeSocket() }
     );
     const done = runner.start();
     runner.stop();
@@ -259,7 +243,7 @@ describe('WebhookWatchRunner', () => {
   });
 
   it('does not connect when stopped while loading the routing config', async () => {
-    const createSocket = jest.fn(() => fakeSocket());
+    const createSocket = jest.fn(() => new FakeSocket());
     const runner = new WebhookWatchRunner(
       {
         relayUrl: RELAY_URL,
@@ -298,40 +282,14 @@ describe('WebhookReporter', () => {
   it('stays quiet about logged changes and debug lines unless verbose', () => {
     const reporter = new WebhookReporter(false);
     reporter.printDebug('x');
-    reporter.printLogged(
-      {
-        deliveryId: 'd',
-        event: 'repository_ruleset',
-        action: 'edited',
-        organisation: 'o',
-        target: { kind: 'ruleset', name: 'r', id: 1, scope: 'organization' },
-        sender: { login: 'u', type: 'User' },
-        occurredAt: '2026-12-04T10:00:00Z',
-        changedFields: [],
-      },
-      'member'
-    );
+    reporter.printLogged(sampleChange({ event: 'repository_ruleset', action: 'edited' }), 'member');
     expect(log).not.toHaveBeenCalled();
   });
 
   it('colours each verdict status', () => {
     const reporter = new WebhookReporter();
     for (const status of ['compliant', 'non-compliant', 'not-assessed'] as const) {
-      reporter.printAlert({
-        id: 'd',
-        severity: 'high',
-        title: 'T',
-        summary: 'S',
-        organisation: 'o',
-        targetLabel: 't',
-        action: 'deleted',
-        actor: 'u',
-        actorRole: 'owner',
-        occurredAt: '2026-12-04T10:00:00Z',
-        changedFields: [],
-        links: { auditLog: 'https://audit' },
-        compliance: { status, findings: [], reason: 'r' },
-      });
+      reporter.printAlert(sampleAlert({ compliance: { status, findings: [], reason: 'r' } }));
     }
     const text = log.mock.calls.map((c: unknown[]) => c[0]).join('\n');
     expect(text).toContain('Compliant: the repository still meets policy');
@@ -342,20 +300,14 @@ describe('WebhookReporter', () => {
   it('prints medium alerts without a setting link, and every organisation', () => {
     const reporter = new WebhookReporter();
     reporter.printHeader('relay', [], 'all');
-    reporter.printAlert({
-      id: 'd',
-      severity: 'medium',
-      title: 'T',
-      summary: 'S',
-      organisation: 'o',
-      targetLabel: 't',
-      action: 'edited',
-      actor: 'u',
-      actorRole: 'owner',
-      occurredAt: '2026-12-04T10:00:00Z',
-      changedFields: [],
-      links: { auditLog: 'https://audit' },
-    });
+    reporter.printAlert(
+      sampleAlert({
+        severity: 'medium',
+        title: 'T',
+        occurredAt: '2026-12-04T10:00:00Z',
+        links: { auditLog: 'https://audit' },
+      })
+    );
     const text = log.mock.calls.map((c: unknown[]) => c[0]).join('\n');
     expect(text).toContain('Organisations: all');
     expect(text).toContain('Alert on: every sender');

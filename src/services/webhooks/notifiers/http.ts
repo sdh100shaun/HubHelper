@@ -1,3 +1,4 @@
+import { NOTIFIER_HTTP_TIMEOUT_MS } from '../defaults.js';
 import { NotifierHttpError } from './retry.js';
 
 export type FetchLike = (
@@ -11,7 +12,7 @@ export async function postJson(
   url: string,
   body: unknown,
   fetchImpl: FetchLike = fetch,
-  timeoutMs = 5_000
+  timeoutMs = NOTIFIER_HTTP_TIMEOUT_MS
 ): Promise<void> {
   const response = await fetchImpl(url, {
     method: 'POST',

@@ -1,3 +1,4 @@
+import { RELAY_HEARTBEAT_MS, RELAY_INITIAL_BACKOFF_MS, RELAY_MAX_BACKOFF_MS } from './defaults.js';
 import { parseRelayMessage, RELAY_HEARTBEAT, type RelayMessage } from './relay-protocol.js';
 import { silentLogger, type WebhookLogger } from './types.js';
 
@@ -53,9 +54,9 @@ export class RelayClient {
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private readonly options: RelayClientOptions) {
-    this.heartbeatMs = options.heartbeatMs ?? 5 * 60_000;
-    this.initialBackoffMs = options.initialBackoffMs ?? 1_000;
-    this.maxBackoffMs = options.maxBackoffMs ?? 60_000;
+    this.heartbeatMs = options.heartbeatMs ?? RELAY_HEARTBEAT_MS;
+    this.initialBackoffMs = options.initialBackoffMs ?? RELAY_INITIAL_BACKOFF_MS;
+    this.maxBackoffMs = options.maxBackoffMs ?? RELAY_MAX_BACKOFF_MS;
     this.backoffMs = this.initialBackoffMs;
     this.createSocket = options.createSocket ?? defaultSocketFactory;
     this.logger = options.logger ?? silentLogger;

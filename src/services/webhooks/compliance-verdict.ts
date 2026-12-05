@@ -1,6 +1,7 @@
 import { PolicyEngine } from '../../policy/engine.js';
 import { getControlId } from '../../utils/finding-identity.js';
 import { fetchRepositoryWithProtection } from '../branch-protection-fetcher.js';
+import { HOSTED_VERDICT_TIMEOUT_MS } from './defaults.js';
 import type { ClientForInstallation } from './owner-lookup.js';
 import type { ComplianceVerdict, ProtectionAlert, ProtectionChange } from './types.js';
 
@@ -87,7 +88,7 @@ export async function withComplianceVerdict(
   alert: ProtectionAlert,
   change: ProtectionChange,
   service: Pick<ComplianceVerdictService, 'check'> | undefined,
-  timeoutMs = 2_500
+  timeoutMs = HOSTED_VERDICT_TIMEOUT_MS
 ): Promise<ProtectionAlert> {
   if (!service) return alert;
   let timer: ReturnType<typeof setTimeout> | undefined;

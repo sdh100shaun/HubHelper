@@ -1,26 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { RelayClient, type WebSocketLike } from '../services/webhooks/relay-client.js';
+import { RelayClient } from '../services/webhooks/relay-client.js';
 import { parseRelayUrl, presignRelayUrl } from '../services/webhooks/relay-presigner.js';
 import { parseRelayMessage, RELAY_HEARTBEAT } from '../services/webhooks/relay-protocol.js';
-
-class FakeSocket implements WebSocketLike {
-  onopen: ((event: unknown) => void) | null = null;
-  onmessage: ((event: { data: unknown }) => void) | null = null;
-  onclose: ((event: { code?: number; reason?: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
-  sent: string[] = [];
-  closed = false;
-  constructor(readonly url: string) {}
-  send(data: string) {
-    this.sent.push(data);
-  }
-  close() {
-    this.closed = true;
-  }
-}
-
-const relayMessage = (id: string) =>
-  JSON.stringify({ type: 'webhook', deliveryId: id, event: 'repository_ruleset', body: '{}' });
+import { FakeSocket, relayMessageJson as relayMessage } from './helpers/relay-fakes.js';
 
 async function flush() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
