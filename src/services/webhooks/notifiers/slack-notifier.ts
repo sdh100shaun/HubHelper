@@ -27,7 +27,8 @@ export function buildSlackMessage(alert: ProtectionAlert): Record<string, unknow
   ].filter(Boolean);
 
   return {
-    text: `${icon} ${alert.title}`,
+    // The title holds user-controlled names, so it is escaped like the summary.
+    text: `${icon} ${escapeMrkdwn(alert.title)}`,
     blocks: [
       {
         type: 'header',
@@ -60,7 +61,8 @@ export class SlackNotifier implements AlertNotifier {
   constructor(
     readonly destination: string,
     private readonly webhookUrl: string,
-    private readonly fetchImpl?: FetchLike
+    private readonly fetchImpl?: FetchLike,
+    private readonly timeoutMs?: number
   ) {
     if (!webhookUrl.startsWith(SLACK_WEBHOOK_PREFIX)) {
       throw new Error(
@@ -70,6 +72,12 @@ export class SlackNotifier implements AlertNotifier {
   }
 
   send(alert: ProtectionAlert): Promise<void> {
-    return postJson('Slack', this.webhookUrl, buildSlackMessage(alert), this.fetchImpl);
+    return postJson(
+      'Slack',
+      this.webhookUrl,
+      buildSlackMessage(alert),
+      this.fetchImpl,
+      this.timeoutMs
+    );
   }
 }

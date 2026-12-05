@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
+import { NotificationDispatcher, redact } from '../services/webhooks/notifiers/dispatcher.js';
 import type { FetchLike } from '../services/webhooks/notifiers/http.js';
 import { NotifierHttpError } from '../services/webhooks/notifiers/retry.js';
 import {
@@ -68,6 +68,17 @@ routes:
     destinations: [a]
 `;
     expect(() => parseAlertRouting(yaml)).toThrow(/destinations\.a\.type/);
+  });
+
+  it('rejects destination names that are only inherited object properties', () => {
+    const yaml = `version: 1
+destinations:
+  a: { type: slack, webhook-url-secret: A }
+routes:
+  - organisations: ["*"]
+    destinations: [toString]
+`;
+    expect(() => parseAlertRouting(yaml)).toThrow('unknown destination "toString"');
   });
 
   it('rejects invalid YAML and missing sections', () => {
@@ -191,7 +202,7 @@ describe('NotificationDispatcher', () => {
     expect(second.every((r) => r.ok)).toBe(true);
   });
 
-  it('builds each notifier once', async () => {
+  it('reads the webhook URL on every delivery, so a rotated URL takes effect', async () => {
     const secrets = { resolve: jest.fn(async (_name: string) => ENV.SLACK_URL) };
     const send = jest.fn(async () => {});
     const createNotifier = jest.fn(
@@ -204,9 +215,52 @@ describe('NotificationDispatcher', () => {
     });
     await dispatcher.dispatch(sampleAlert({ organisation: 'unlisted' }));
     await dispatcher.dispatch(sampleAlert({ organisation: 'unlisted' }));
-    expect(createNotifier).toHaveBeenCalledTimes(1);
-    expect(secrets.resolve).toHaveBeenCalledTimes(1);
+    expect(createNotifier).toHaveBeenCalledTimes(2);
+    expect(secrets.resolve).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies its HTTP timeout to each request and to the retry budget', async () => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    const fetchImpl = jest.fn<FetchLike>(async () => ({ ok: false, status: 500 }));
+    const dispatcher = new NotificationDispatcher({
+      routing: parseAlertRouting(ROUTING_YAML),
+      secrets: new EnvSecretResolver(ENV),
+      // 100 ms delay + 950 ms attempt overruns a 1 s budget, so nothing is retried.
+      retry: { sleep: noSleep, baseDelayMs: 100, budgetMs: 1000 },
+      httpTimeoutMs: 950,
+      fetchImpl,
+    });
+    try {
+      await dispatcher.dispatch(sampleAlert());
+      expect(timeout).toHaveBeenCalledWith(950);
+      expect(fetchImpl).toHaveBeenCalledTimes(3); // one attempt per destination
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('never logs or returns the secret webhook URL from an error', async () => {
+    const leakyUrl = 'https://hooks.slack.com/services/T/B/secret-token';
+    const fetchImpl = jest.fn<FetchLike>(async (url) => {
+      throw new TypeError(`Failed to parse URL from ${url}`);
+    });
+    const logger: WebhookLogger = { info: jest.fn(), warn: jest.fn() };
+    const dispatcher = new NotificationDispatcher({
+      routing: parseAlertRouting(ROUTING_YAML),
+      secrets: new EnvSecretResolver({ ...ENV, SLACK_URL: leakyUrl }),
+      retry: { attempts: 1 },
+      logger,
+      fetchImpl,
+    });
+    const results = await dispatcher.dispatch(sampleAlert({ organisation: 'unlisted' }));
+    expect(results[0].error).toBe('Failed to parse URL from [webhook URL]');
+    const logged = JSON.stringify((logger.warn as jest.Mock).mock.calls);
+    expect(logged).not.toContain('secret-token');
+  });
+
+  it('leaves messages alone when no URL is known', () => {
+    expect(redact('Secret "X" is not set', undefined)).toBe('Secret "X" is not set');
   });
 
   it('warns when an organisation has no destinations', async () => {

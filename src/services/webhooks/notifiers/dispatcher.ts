@@ -14,6 +14,8 @@ export interface NotificationDispatcherOptions {
   retry?: RetryOptions;
   logger?: WebhookLogger;
   fetchImpl?: FetchLike;
+  /** Timeout for one request to Slack or Teams. Default 5 s. */
+  httpTimeoutMs?: number;
   /** Override notifier construction, e.g. in tests or to add a channel. */
   createNotifier?: (name: string, config: DestinationConfig, url: string) => AlertNotifier;
 }
@@ -24,11 +26,12 @@ export interface NotificationDispatcherOptions {
  * stops the others.
  */
 export class NotificationDispatcher {
-  private readonly notifiers = new Map<string, Promise<AlertNotifier>>();
   private readonly logger: WebhookLogger;
+  private readonly httpTimeoutMs: number;
 
   constructor(private readonly options: NotificationDispatcherOptions) {
     this.logger = options.logger ?? silentLogger;
+    this.httpTimeoutMs = options.httpTimeoutMs ?? 5_000;
   }
 
   async dispatch(alert: ProtectionAlert): Promise<DeliveryResult[]> {
@@ -41,37 +44,42 @@ export class NotificationDispatcher {
   }
 
   private async deliver(name: string, alert: ProtectionAlert): Promise<DeliveryResult> {
-    const channel = this.options.routing.destinations[name].type;
+    const config = this.options.routing.destinations[name];
+    const channel = config.type;
+    let url: string | undefined;
     try {
-      const notifier = await this.notifierFor(name);
-      await withRetry(() => notifier.send(alert), this.options.retry);
+      url = await this.options.secrets.resolve(config['webhook-url-secret']);
+      const notifier = this.buildNotifier(name, url);
+      await withRetry(() => notifier.send(alert), {
+        attemptTimeoutMs: this.httpTimeoutMs,
+        ...this.options.retry,
+      });
       return { destination: name, channel, ok: true };
     } catch (error) {
-      const message = (error as Error).message;
+      // The URL is a secret, and fetch can echo it (e.g. "Failed to parse URL from …").
+      const message = redact((error as Error).message, url);
       this.logger.warn(`Alert ${alert.id} not delivered to ${name} (${channel}): ${message}`);
       return { destination: name, channel, ok: false, error: message };
     }
   }
 
-  /** Notifiers are built once per destination; a failed secret lookup is retried next time. */
-  private notifierFor(name: string): Promise<AlertNotifier> {
-    let notifier = this.notifiers.get(name);
-    if (!notifier) {
-      notifier = this.buildNotifier(name);
-      this.notifiers.set(name, notifier);
-      notifier.catch(() => this.notifiers.delete(name));
-    }
-    return notifier;
-  }
-
-  private async buildNotifier(name: string): Promise<AlertNotifier> {
+  /**
+   * Notifiers are cheap, so one is built per delivery. The URL comes from the
+   * secret resolver, whose own cache expires, so a rotated webhook URL takes
+   * effect without a restart.
+   */
+  private buildNotifier(name: string, url: string): AlertNotifier {
     const config = this.options.routing.destinations[name];
-    const url = await this.options.secrets.resolve(config['webhook-url-secret']);
     if (this.options.createNotifier) {
       return this.options.createNotifier(name, config, url);
     }
     return config.type === 'slack'
-      ? new SlackNotifier(name, url, this.options.fetchImpl)
-      : new TeamsNotifier(name, url, this.options.fetchImpl);
+      ? new SlackNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs)
+      : new TeamsNotifier(name, url, this.options.fetchImpl, this.httpTimeoutMs);
   }
+}
+
+/** Remove a secret webhook URL from an error message before it is logged or returned. */
+export function redact(message: string, url: string | undefined): string {
+  return url ? message.split(url).join('[webhook URL]') : message;
 }

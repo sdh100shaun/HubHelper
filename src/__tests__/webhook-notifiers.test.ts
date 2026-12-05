@@ -40,6 +40,11 @@ describe('buildSlackMessage', () => {
     expect(json).not.toContain('<!channel>');
   });
 
+  it('escapes the title in the notification fallback text', () => {
+    const message = buildSlackMessage(sampleAlert({ title: 'Ruleset "<!channel>" deleted' }));
+    expect(message.text).toBe(':rotating_light: Ruleset "&lt;!channel&gt;" deleted');
+  });
+
   it('uses a warning icon for medium severity and handles organisation-wide changes', () => {
     const message = buildSlackMessage(
       sampleAlert({ severity: 'medium', repository: undefined, links: { auditLog: 'https://x' } })
@@ -127,6 +132,21 @@ describe('postJson', () => {
   });
 });
 
+describe('notifier request timeouts', () => {
+  it.each([
+    ['Slack', (fetchImpl: FetchLike) => new SlackNotifier('sec', SLACK_URL, fetchImpl, 1234)],
+    ['Teams', (fetchImpl: FetchLike) => new TeamsNotifier('sec', TEAMS_URL, fetchImpl, 1234)],
+  ])('%s passes its timeout to the request', async (_name, create) => {
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    try {
+      await create(fakeFetch(200)).send(sampleAlert());
+      expect(timeout).toHaveBeenCalledWith(1234);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+});
+
 describe('withRetry', () => {
   const noSleep = jest.fn(async (_ms: number) => {});
 
@@ -187,6 +207,62 @@ describe('withRetry', () => {
     ).rejects.toThrow();
     // 600 ms fits in the budget; the next 1200 ms delay does not.
     expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops when the next delay plus one attempt would overrun the budget', async () => {
+    const operation = jest.fn(async () => {
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        attempts: 5,
+        baseDelayMs: 100,
+        budgetMs: 1000,
+        attemptTimeoutMs: 950,
+        sleep: noSleep,
+        now: () => 0,
+      })
+    ).rejects.toThrow();
+    // A 100 ms delay fits on its own, but not with a 950 ms attempt after it.
+    expect(operation).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries when the delay and one attempt fit in the budget', async () => {
+    const operation = jest.fn(async () => {
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        attempts: 2,
+        baseDelayMs: 100,
+        budgetMs: 1000,
+        attemptTimeoutMs: 900,
+        sleep: noSleep,
+        now: () => 0,
+      })
+    ).rejects.toThrow();
+    expect(operation).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start an attempt when the backoff timer fires late', async () => {
+    let clock = 0;
+    const operation = jest.fn(async () => {
+      clock += 2_500;
+      throw new NotifierHttpError('Slack', 500);
+    });
+    await expect(
+      withRetry(operation, {
+        baseDelayMs: 500,
+        budgetMs: 6_000,
+        attemptTimeoutMs: 2_500,
+        // Asked for 500 ms, woken after 1.5 s: 2.5 + 1.5 + 2.5 would overrun 6 s.
+        sleep: async () => {
+          clock += 1_500;
+        },
+        now: () => clock,
+      })
+    ).rejects.toThrow('HTTP 500');
+    expect(operation).toHaveBeenCalledTimes(1);
   });
 
   it('really waits between attempts by default', async () => {
