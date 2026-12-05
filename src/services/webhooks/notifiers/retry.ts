@@ -24,6 +24,11 @@ export interface RetryOptions {
    * hosted receiver inside GitHub's 10-second delivery timeout.
    */
   budgetMs?: number;
+  /**
+   * Longest a single attempt can take. A retry starts only if its delay plus
+   * one attempt still fits in the budget, so the last attempt cannot overrun it.
+   */
+  attemptTimeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -41,6 +46,7 @@ export async function withRetry<T>(
   const attempts = Math.max(1, options.attempts ?? 3);
   const baseDelayMs = options.baseDelayMs ?? 500;
   const budgetMs = options.budgetMs ?? 7_000;
+  const attemptTimeoutMs = options.attemptTimeoutMs ?? 0;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? Date.now;
   const deadline = now() + budgetMs;
@@ -51,7 +57,7 @@ export async function withRetry<T>(
     } catch (error) {
       const delay = baseDelayMs * 2 ** (attempt - 1);
       const transient = !(error instanceof NotifierHttpError) || error.retryable;
-      if (!transient || attempt >= attempts || now() + delay >= deadline) {
+      if (!transient || attempt >= attempts || now() + delay + attemptTimeoutMs > deadline) {
         throw error;
       }
       await sleep(delay);
