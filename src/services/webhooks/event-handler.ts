@@ -1,4 +1,5 @@
 import { buildProtectionAlert } from './alert-builder.js';
+import { DELIVERY_DEDUPE_WINDOW } from './defaults.js';
 import { parseProtectionEvent } from './event-parser.js';
 import type { OwnerLookup } from './owner-lookup.js';
 import { verifyWebhookSignature } from './signature.js';
@@ -62,7 +63,7 @@ export class WebhookEventHandler {
     this.secret = options.secret;
     this.trustedSource = options.trustedSource ?? false;
     this.alertOn = options.alertOn ?? 'owners';
-    this.dedupeWindow = Math.max(1, options.dedupeWindow ?? 1000);
+    this.dedupeWindow = Math.max(1, options.dedupeWindow ?? DELIVERY_DEDUPE_WINDOW);
     this.ledger = options.ledger;
     this.logger = options.logger ?? silentLogger;
     this.now = options.now ?? (() => new Date());

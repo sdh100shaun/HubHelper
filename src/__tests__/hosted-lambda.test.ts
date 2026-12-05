@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { signedRequest, TEST_WEBHOOK_SECRET } from './helpers/webhook-fixtures.js';
+import {
+  loadRoutingFixture,
+  signedRequest,
+  TEST_WEBHOOK_SECRET,
+} from './helpers/webhook-fixtures.js';
 
 const secretValues: Record<string, string> = {};
 const dynamoSend = jest.fn(async (_command: unknown): Promise<unknown> => ({ Items: [] }));
@@ -54,13 +58,7 @@ const ENV = {
   WEBHOOK_SECRET_ID: 'infra/webhook',
   GITHUB_APP_ID: '123',
   GITHUB_APP_PRIVATE_KEY_SECRET_ID: 'infra/key',
-  ALERT_ROUTING_YAML: `version: 1
-destinations:
-  s: { type: slack, webhook-url-secret: SLACK }
-routes:
-  - organisations: ["*"]
-    destinations: [s]
-`,
+  ALERT_ROUTING_YAML: loadRoutingFixture('single-slack'),
   CONNECTIONS_TABLE: 'conns',
   DELIVERIES_TABLE: 'deliveries',
   RELAY_ENDPOINT: 'https://abc.execute-api.eu-west-2.amazonaws.com/prod',

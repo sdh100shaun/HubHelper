@@ -1,6 +1,7 @@
 import { WebhookReporter } from '../reporters/webhook-reporter.js';
 import { type AuthConfig, createInstallationClientFactory } from './github-auth.js';
 import { ComplianceVerdictService, withComplianceVerdict } from './webhooks/compliance-verdict.js';
+import { LOCAL_VERDICT_TIMEOUT_MS } from './webhooks/defaults.js';
 import { WebhookEventHandler } from './webhooks/event-handler.js';
 import { NotificationDispatcher } from './webhooks/notifiers/dispatcher.js';
 import { loadAlertRouting } from './webhooks/notifiers/routing.js';
@@ -131,12 +132,11 @@ export class WebhookWatchRunner {
     });
 
     if (outcome.status === 'alert') {
-      // Locally there is no delivery deadline, so the check may take as long as it needs.
       const alert = await withComplianceVerdict(
         outcome.alert,
         outcome.change,
         this.verdict,
-        30_000
+        LOCAL_VERDICT_TIMEOUT_MS
       );
       const deliveries = this.dispatcher ? await this.dispatcher.dispatch(alert) : [];
       this.reporter.printAlert(alert, deliveries);

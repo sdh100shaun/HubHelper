@@ -2,12 +2,12 @@ import {
   type ApiGatewayManagementApiClient,
   PostToConnectionCommand,
 } from '@aws-sdk/client-apigatewaymanagementapi';
+import { API_GATEWAY_MAX_MESSAGE_BYTES } from '../services/webhooks/defaults.js';
 import { silentLogger, type WebhookLogger } from '../services/webhooks/types.js';
 import type { ConnectionStore } from './connection-store.js';
 import type { RelayMessage } from './types.js';
 
-/** API Gateway WebSocket messages are limited to 128 KB. */
-export const MAX_RELAY_MESSAGE_BYTES = 128 * 1024;
+export const MAX_RELAY_MESSAGE_BYTES = API_GATEWAY_MAX_MESSAGE_BYTES;
 
 export interface BroadcastResult {
   sent: number;

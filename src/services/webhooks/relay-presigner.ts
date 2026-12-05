@@ -7,6 +7,8 @@
  * The AWS modules are imported lazily so other commands never load them.
  */
 
+import { RELAY_SIGNED_URL_EXPIRY_SECONDS } from './defaults.js';
+
 const RELAY_HOST = /^[a-z0-9]+\.execute-api\.([a-z0-9-]+)\.amazonaws\.com$/;
 
 export interface RelayEndpoint {
@@ -83,7 +85,10 @@ export async function presignRelayUrl(
       query,
       headers: { host: url.hostname },
     }),
-    { expiresIn: options.expiresInSeconds ?? 60, signingDate: options.signingDate }
+    {
+      expiresIn: options.expiresInSeconds ?? RELAY_SIGNED_URL_EXPIRY_SECONDS,
+      signingDate: options.signingDate,
+    }
   );
 
   const result = new URL(`wss://${url.hostname}${url.pathname}`);

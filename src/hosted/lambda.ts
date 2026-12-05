@@ -11,6 +11,12 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 import { createInstallationClientFactory } from '../services/github-auth.js';
 import { ComplianceVerdictService } from '../services/webhooks/compliance-verdict.js';
+import {
+  HOSTED_NOTIFIER_BUDGET_MS,
+  HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
+  HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
+  HOSTED_VERDICT_TIMEOUT_MS,
+} from '../services/webhooks/defaults.js';
 import { WebhookEventHandler } from '../services/webhooks/event-handler.js';
 import { NotificationDispatcher } from '../services/webhooks/notifiers/dispatcher.js';
 import { parseAlertRouting } from '../services/webhooks/notifiers/routing.js';
@@ -81,10 +87,11 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
 
   return createReceiver({
     handler: new WebhookEventHandler({
-      // GitHub waits 10 s for a response, so every network call here is bounded:
-      // a slow lookup counts as unknown (which alerts), and each Slack or Teams
-      // request gets 2.5 s, with retries only while one more still fits.
-      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor), { timeoutMs: 1_000 }),
+      // GitHub waits 10 s for a response, so every network call here is bounded
+      // (see defaults.ts); a slow lookup counts as unknown, which alerts.
+      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor), {
+        timeoutMs: HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
+      }),
       secret: webhookSecret,
       ledger,
       alertOn: routing['alert-on'],
@@ -93,12 +100,13 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
     dispatcher: new NotificationDispatcher({
       routing,
       secrets: notifierSecrets,
-      // Leaves room for the verdict inside GitHub's 10-second delivery timeout.
-      retry: { budgetMs: 6_000 },
-      httpTimeoutMs: 2_500,
+      // Shares GitHub's 10-second delivery timeout with the verdict (see defaults.ts).
+      retry: { budgetMs: HOSTED_NOTIFIER_BUDGET_MS },
+      httpTimeoutMs: HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
       logger: cloudWatchLogger,
     }),
     verdict,
+    verdictTimeoutMs: HOSTED_VERDICT_TIMEOUT_MS,
     relay,
     ledger,
     logger: cloudWatchLogger,

@@ -8,22 +8,15 @@ import {
 } from '../services/webhooks/compliance-verdict.js';
 import { buildSlackMessage } from '../services/webhooks/notifiers/slack-notifier.js';
 import { buildTeamsMessage } from '../services/webhooks/notifiers/teams-notifier.js';
-import type { ComplianceVerdict, ProtectionChange } from '../services/webhooks/types.js';
+import type { ComplianceVerdict } from '../services/webhooks/types.js';
 import type { Repository } from '../types/index.js';
-import { sampleAlert } from './helpers/webhook-alerts.js';
+import { sampleAlert, sampleChange } from './helpers/webhook-alerts.js';
 
-const change: ProtectionChange = {
-  deliveryId: 'd',
-  event: 'branch_protection_rule',
-  action: 'deleted',
+const change = sampleChange({
   organisation: 'acme',
   repository: 'acme/api',
-  target: { kind: 'branch-protection-rule', name: 'main' },
-  sender: { login: 'o', type: 'User' },
   installationId: 5,
-  occurredAt: '2026-12-04T10:00:00Z',
-  changedFields: [],
-};
+});
 
 const repository: Repository = {
   name: 'api',

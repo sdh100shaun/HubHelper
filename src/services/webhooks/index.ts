@@ -5,6 +5,7 @@ export {
   type VerdictEngine,
   withComplianceVerdict,
 } from './compliance-verdict.js';
+export * from './defaults.js';
 export { WebhookEventHandler, type WebhookEventHandlerOptions } from './event-handler.js';
 export { type ParseResult, parseProtectionEvent } from './event-parser.js';
 export * from './notifiers/index.js';

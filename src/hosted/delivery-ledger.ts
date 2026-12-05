@@ -1,8 +1,6 @@
 import { type DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { DELIVERY_LEDGER_TTL_SECONDS } from '../services/webhooks/defaults.js';
 import type { DeliveryLedger } from '../services/webhooks/types.js';
-
-/** GitHub keeps deliveries available for redelivery for three days; keep rows a day longer. */
-const DELIVERY_TTL_SECONDS = 4 * 24 * 60 * 60;
 
 /**
  * DynamoDB-backed record of handled deliveries, keyed on GitHub's delivery ID,
@@ -35,7 +33,7 @@ export class DynamoDeliveryLedger implements DeliveryLedger {
         Item: {
           deliveryId: { S: deliveryId },
           handledAt: { N: String(nowSeconds) },
-          expiresAt: { N: String(nowSeconds + DELIVERY_TTL_SECONDS) },
+          expiresAt: { N: String(nowSeconds + DELIVERY_LEDGER_TTL_SECONDS) },
         },
       })
     );

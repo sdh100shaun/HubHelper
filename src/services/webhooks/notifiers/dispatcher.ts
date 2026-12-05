@@ -1,3 +1,4 @@
+import { NOTIFIER_HTTP_TIMEOUT_MS } from '../defaults.js';
 import type { ProtectionAlert, WebhookLogger } from '../types.js';
 import { silentLogger } from '../types.js';
 import type { FetchLike } from './http.js';
@@ -14,7 +15,7 @@ export interface NotificationDispatcherOptions {
   retry?: RetryOptions;
   logger?: WebhookLogger;
   fetchImpl?: FetchLike;
-  /** Timeout for one request to Slack or Teams. Default 5 s. */
+  /** Timeout for one request to Slack or Teams. Default {@link NOTIFIER_HTTP_TIMEOUT_MS}. */
   httpTimeoutMs?: number;
   /** Override notifier construction, e.g. in tests or to add a channel. */
   createNotifier?: (name: string, config: DestinationConfig, url: string) => AlertNotifier;
@@ -31,7 +32,7 @@ export class NotificationDispatcher {
 
   constructor(private readonly options: NotificationDispatcherOptions) {
     this.logger = options.logger ?? silentLogger;
-    this.httpTimeoutMs = options.httpTimeoutMs ?? 5_000;
+    this.httpTimeoutMs = options.httpTimeoutMs ?? NOTIFIER_HTTP_TIMEOUT_MS;
   }
 
   async dispatch(alert: ProtectionAlert): Promise<DeliveryResult[]> {

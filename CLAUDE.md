@@ -456,6 +456,9 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
     timeout), alert building, relay client and SigV4 presigner, and `compliance-verdict.ts`, which
     re-runs the policy engine on the changed repository (HH-GH-021 only; other controls are not assessed)
+  - `webhooks/defaults.ts` — Every webhook timeout, retry, cache and relay value. The hosted time
+    budget is derived from GitHub's 10-second limit; `webhook-defaults.test.ts` checks the values still
+    fit GitHub's and API Gateway's limits. Change values here, not inline, and update the guide's figures.
   - `webhooks/notifiers/` — Slack and Teams notifiers, YAML alert routing, retries within a time budget,
     and secret resolution (webhook URLs are secrets and are redacted from errors)
 

@@ -1,3 +1,9 @@
+import {
+  NOTIFIER_RETRY_ATTEMPTS,
+  NOTIFIER_RETRY_BASE_DELAY_MS,
+  NOTIFIER_RETRY_BUDGET_MS,
+} from '../defaults.js';
+
 /** An HTTP failure from a notifier endpoint. The URL is never included: it is a secret. */
 export class NotifierHttpError extends Error {
   constructor(
@@ -15,14 +21,11 @@ export class NotifierHttpError extends Error {
 }
 
 export interface RetryOptions {
-  /** Total attempts including the first. Default 3. */
+  /** Total attempts including the first. Default {@link NOTIFIER_RETRY_ATTEMPTS}. */
   attempts?: number;
-  /** Delay before the first retry; doubles each time. Default 500 ms. */
+  /** Delay before the first retry; doubles each time. Default {@link NOTIFIER_RETRY_BASE_DELAY_MS}. */
   baseDelayMs?: number;
-  /**
-   * Stop retrying once this much time has passed. Default 7 s, which keeps the
-   * hosted receiver inside GitHub's 10-second delivery timeout.
-   */
+  /** Total time allowed for all attempts. Default {@link NOTIFIER_RETRY_BUDGET_MS}. */
   budgetMs?: number;
   /**
    * Longest a single attempt can take. A retry starts only if its delay plus
@@ -43,9 +46,9 @@ export async function withRetry<T>(
   operation: () => Promise<T>,
   options: RetryOptions = {}
 ): Promise<T> {
-  const attempts = Math.max(1, options.attempts ?? 3);
-  const baseDelayMs = options.baseDelayMs ?? 500;
-  const budgetMs = options.budgetMs ?? 7_000;
+  const attempts = Math.max(1, options.attempts ?? NOTIFIER_RETRY_ATTEMPTS);
+  const baseDelayMs = options.baseDelayMs ?? NOTIFIER_RETRY_BASE_DELAY_MS;
+  const budgetMs = options.budgetMs ?? NOTIFIER_RETRY_BUDGET_MS;
   const attemptTimeoutMs = options.attemptTimeoutMs ?? 0;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? Date.now;

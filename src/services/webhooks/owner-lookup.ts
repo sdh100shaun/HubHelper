@@ -1,4 +1,5 @@
 import type { Octokit } from '@octokit/rest';
+import { OWNER_ROLE_CACHE_MAX_ENTRIES, OWNER_ROLE_CACHE_TTL_MS } from './defaults.js';
 import type { ChangeSender, SenderRole } from './types.js';
 
 /** Organisation membership as the monitor needs it; `null` means not a member. */
@@ -67,8 +68,8 @@ export class OwnerLookup {
     private readonly membership: MembershipClient,
     options: OwnerLookupOptions = {}
   ) {
-    this.ttlMs = options.ttlMs ?? 5 * 60_000;
-    this.maxEntries = Math.max(1, options.maxEntries ?? 1000);
+    this.ttlMs = options.ttlMs ?? OWNER_ROLE_CACHE_TTL_MS;
+    this.maxEntries = Math.max(1, options.maxEntries ?? OWNER_ROLE_CACHE_MAX_ENTRIES);
     this.timeoutMs = options.timeoutMs;
     this.now = options.now ?? Date.now;
   }
