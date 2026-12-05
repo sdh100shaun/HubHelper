@@ -27,9 +27,7 @@ export interface NotificationDispatcherOptions {
  * stops the others.
  */
 export class NotificationDispatcher {
-  private readonly notifiers = new Map<string, Promise<AlertNotifier>>();
   private readonly logger: WebhookLogger;
-
   private readonly httpTimeoutMs: number;
 
   constructor(private readonly options: NotificationDispatcherOptions) {
@@ -49,7 +47,7 @@ export class NotificationDispatcher {
   private async deliver(name: string, alert: ProtectionAlert): Promise<DeliveryResult> {
     const channel = this.options.routing.destinations[name].type;
     try {
-      const notifier = await this.notifierFor(name);
+      const notifier = await this.buildNotifier(name);
       await withRetry(() => notifier.send(alert), {
         attemptTimeoutMs: this.httpTimeoutMs,
         ...this.options.retry,
@@ -62,17 +60,11 @@ export class NotificationDispatcher {
     }
   }
 
-  /** Notifiers are built once per destination; a failed secret lookup is retried next time. */
-  private notifierFor(name: string): Promise<AlertNotifier> {
-    let notifier = this.notifiers.get(name);
-    if (!notifier) {
-      notifier = this.buildNotifier(name);
-      this.notifiers.set(name, notifier);
-      notifier.catch(() => this.notifiers.delete(name));
-    }
-    return notifier;
-  }
-
+  /**
+   * Notifiers are cheap, so one is built per delivery. The URL comes from the
+   * secret resolver, whose own cache expires, so a rotated webhook URL takes
+   * effect without a restart.
+   */
   private async buildNotifier(name: string): Promise<AlertNotifier> {
     const config = this.options.routing.destinations[name];
     const url = await this.options.secrets.resolve(config['webhook-url-secret']);

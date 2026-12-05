@@ -31,6 +31,12 @@ export const API_GATEWAY_MAX_CONNECTION_SECONDS = 2 * 60 * 60;
 /** Reserved for signature checks, the owner lookup, cold starts and the response. */
 export const HOSTED_PROCESSING_HEADROOM_MS = 1_500;
 
+/**
+ * Longest the owner lookup may take, within the headroom. A slower lookup
+ * counts as `unknown`, which alerts.
+ */
+export const HOSTED_OWNER_LOOKUP_TIMEOUT_MS = 1_000;
+
 /** Longest the compliance verdict may hold up an alert. */
 export const HOSTED_VERDICT_TIMEOUT_MS = 2_500;
 

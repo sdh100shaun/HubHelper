@@ -40,6 +40,11 @@ export interface OwnerLookupOptions {
   ttlMs?: number;
   /** Upper bound on cached entries; the oldest is evicted first. Default 1000. */
   maxEntries?: number;
+  /**
+   * Give up on a membership lookup after this long and treat the role as
+   * `unknown`, which alerts. Default: no limit.
+   */
+  timeoutMs?: number;
   now?: () => number;
 }
 
@@ -56,6 +61,7 @@ export class OwnerLookup {
   private readonly cache = new Map<string, CacheEntry>();
   private readonly ttlMs: number;
   private readonly maxEntries: number;
+  private readonly timeoutMs?: number;
   private readonly now: () => number;
 
   constructor(
@@ -64,6 +70,7 @@ export class OwnerLookup {
   ) {
     this.ttlMs = options.ttlMs ?? OWNER_ROLE_CACHE_TTL_MS;
     this.maxEntries = Math.max(1, options.maxEntries ?? OWNER_ROLE_CACHE_MAX_ENTRIES);
+    this.timeoutMs = options.timeoutMs;
     this.now = options.now ?? Date.now;
   }
 
@@ -87,7 +94,9 @@ export class OwnerLookup {
 
     let role: SenderRole;
     try {
-      const membership = await this.membership.getRole(org, sender.login, installationId);
+      const membership = await this.withTimeout(
+        this.membership.getRole(org, sender.login, installationId)
+      );
       role = membership === 'admin' ? 'owner' : membership === 'member' ? 'member' : 'non-member';
     } catch {
       return 'unknown';
@@ -100,6 +109,19 @@ export class OwnerLookup {
       this.cache.delete(oldest);
     }
     return role;
+  }
+
+  private async withTimeout<T>(lookup: Promise<T>): Promise<T> {
+    if (this.timeoutMs === undefined) return lookup;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('membership lookup timed out')), this.timeoutMs);
+    });
+    try {
+      return await Promise.race([lookup, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   clear(): void {

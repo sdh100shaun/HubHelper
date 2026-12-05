@@ -14,6 +14,7 @@ import { ComplianceVerdictService } from '../services/webhooks/compliance-verdic
 import {
   HOSTED_NOTIFIER_BUDGET_MS,
   HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
+  HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
   HOSTED_VERDICT_TIMEOUT_MS,
 } from '../services/webhooks/defaults.js';
 import { WebhookEventHandler } from '../services/webhooks/event-handler.js';
@@ -81,7 +82,11 @@ export async function buildReceiver(env: NodeJS.ProcessEnv = process.env): Promi
 
   return createReceiver({
     handler: new WebhookEventHandler({
-      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor)),
+      // GitHub waits 10 s for a response, so every network call here is bounded
+      // (see defaults.ts); a slow lookup counts as unknown, which alerts.
+      ownerLookup: new OwnerLookup(new OctokitMembershipClient(clientFor), {
+        timeoutMs: HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
+      }),
       secret: webhookSecret,
       alertOn: routing['alert-on'],
       logger: cloudWatchLogger,

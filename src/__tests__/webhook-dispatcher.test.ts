@@ -193,7 +193,7 @@ describe('NotificationDispatcher', () => {
     expect(second.every((r) => r.ok)).toBe(true);
   });
 
-  it('builds each notifier once', async () => {
+  it('reads the webhook URL on every delivery, so a rotated URL takes effect', async () => {
     const secrets = { resolve: jest.fn(async (_name: string) => ENV.SLACK_URL) };
     const send = jest.fn(async () => {});
     const createNotifier = jest.fn(
@@ -206,8 +206,8 @@ describe('NotificationDispatcher', () => {
     });
     await dispatcher.dispatch(sampleAlert({ organisation: 'unlisted' }));
     await dispatcher.dispatch(sampleAlert({ organisation: 'unlisted' }));
-    expect(createNotifier).toHaveBeenCalledTimes(1);
-    expect(secrets.resolve).toHaveBeenCalledTimes(1);
+    expect(createNotifier).toHaveBeenCalledTimes(2);
+    expect(secrets.resolve).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledTimes(2);
   });
 

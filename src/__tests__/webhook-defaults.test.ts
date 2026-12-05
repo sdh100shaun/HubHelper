@@ -5,6 +5,7 @@ import {
   GITHUB_DELIVERY_TIMEOUT_MS,
   HOSTED_NOTIFIER_BUDGET_MS,
   HOSTED_NOTIFIER_HTTP_TIMEOUT_MS,
+  HOSTED_OWNER_LOOKUP_TIMEOUT_MS,
   HOSTED_PROCESSING_HEADROOM_MS,
   HOSTED_VERDICT_TIMEOUT_MS,
   NOTIFIER_HTTP_TIMEOUT_MS,
@@ -22,6 +23,10 @@ describe('webhook defaults', () => {
     expect(
       HOSTED_PROCESSING_HEADROOM_MS + HOSTED_VERDICT_TIMEOUT_MS + HOSTED_NOTIFIER_BUDGET_MS
     ).toBeLessThanOrEqual(GITHUB_DELIVERY_TIMEOUT_MS);
+  });
+
+  it('keeps the owner lookup inside the processing headroom', () => {
+    expect(HOSTED_OWNER_LOOKUP_TIMEOUT_MS).toBeLessThan(HOSTED_PROCESSING_HEADROOM_MS);
   });
 
   it('lets at least one hosted notifier request fit in the notifier budget', () => {
