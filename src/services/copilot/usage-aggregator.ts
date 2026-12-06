@@ -165,11 +165,8 @@ export class CopilotUsageAggregator {
     const cohorts: CopilotUsageModel['cohorts'] = { power: 0, regular: 0, casual: 0, dormant: 0 };
     for (const u of users) cohorts[u.cohort]++;
 
-    const capHits = computeCapHits(
-      this.userDailyRows(scopeId, range),
-      this.pricePerUnit,
-      this.capOptions
-    );
+    const price = this.store.getPricePerUnit(scopeId) ?? this.pricePerUnit;
+    const capHits = computeCapHits(this.userDailyRows(scopeId, range), price, this.capOptions);
     const capTiers = groupCapTiers(capHits);
 
     return {

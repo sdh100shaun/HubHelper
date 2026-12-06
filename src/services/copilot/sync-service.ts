@@ -218,6 +218,8 @@ export class CopilotSyncService {
       ).flat();
       this.store.ingestSpend(scopeId, days, items);
       summary.spendDays = days.length;
+      const priced = items.find((i) => i.quantity > 0 && i.grossAmount > 0);
+      if (priced) this.store.setPricePerUnit(scopeId, priced.grossAmount / priced.quantity);
       if (scope.kind === 'enterprise') {
         const centres = await this.billing.fetchCostCentres(scope.enterprise);
         this.store.ingestCostCentres(scopeId, centres);

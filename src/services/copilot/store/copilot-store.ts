@@ -76,6 +76,19 @@ export class CopilotStore {
     return row?.id;
   }
 
+  /** Latest observed price per AI credit, or null if never recorded. */
+  getPricePerUnit(scopeId: number): number | null {
+    const row = this.db.prepare('SELECT price_per_unit FROM scopes WHERE id = ?').get(scopeId) as
+      | { price_per_unit: number | null }
+      | undefined;
+    return row?.price_per_unit ?? null;
+  }
+
+  /** Record the latest observed price per AI credit for the scope. */
+  setPricePerUnit(scopeId: number, price: number): void {
+    this.db.prepare('UPDATE scopes SET price_per_unit = ? WHERE id = ?').run(price, scopeId);
+  }
+
   ensureScope(scope: CopilotScope): number {
     this.db
       .prepare('INSERT OR IGNORE INTO scopes (kind, slug) VALUES (?, ?)')

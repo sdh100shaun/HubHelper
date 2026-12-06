@@ -72,7 +72,7 @@ describe('Copilot database', () => {
 
   it('rejects a schema newer than this version and is idempotent', () => {
     const db = openDatabase(':memory:');
-    expect(migrate(db)).toEqual([1, 2, 3]);
+    expect(migrate(db)).toEqual([1, 2, 3, 4]);
     expect(migrate(db)).toEqual([]);
     db.exec('PRAGMA user_version = 99');
     expect(() => migrate(db)).toThrow('newer');

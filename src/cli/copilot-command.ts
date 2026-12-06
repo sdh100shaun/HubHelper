@@ -943,6 +943,7 @@ export function buildCopilotCommand(deps: CopilotCliDeps = defaultDeps()): Comma
         } else {
           ctx.reporter.printUsage(model, 'feature');
           if (narrative) ctx.reporter.printNarrative(narrative);
+          ctx.reporter.printCapAnalysis(model);
           ctx.reporter.printFindings(reportFindings);
         }
       })

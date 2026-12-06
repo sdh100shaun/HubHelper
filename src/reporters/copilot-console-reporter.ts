@@ -145,6 +145,43 @@ export class CopilotConsoleReporter {
     this.write(formatTable(rows.slice(0, 30)));
   }
 
+  printCapAnalysis(model: CopilotUsageModel): void {
+    const hits = model.capHits;
+    if (hits.length === 0) return;
+    const capped = hits.filter((h) => h.classification === 'capped');
+    const monthEnd = hits.filter((h) => h.classification === 'month-end-hit');
+    const rationed = hits.filter((h) => h.classification === 'rationed');
+    this.heading(
+      `Monthly cap analysis · capped ${capped.length} · month-end ${monthEnd.length} · rationed ${rationed.length}`
+    );
+    if (model.capTiers.length > 0) {
+      const tiers = model.capTiers
+        .map(
+          (t) =>
+            `${t.observedCap.toFixed(0)} credits (~$${t.observedCapDollars.toFixed(2)}): ${t.users.length} user(s)`
+        )
+        .join('  ·  ');
+      this.write(`  Tiers: ${tiers}`);
+    }
+    if (capped.length === 0) {
+      this.write(chalk.gray('  No mid-month cap-hits.'));
+      return;
+    }
+    const rows = capped.slice(0, 50).map((h) => ({
+      login: h.login,
+      month: h.month,
+      cap: h.observedCap.toFixed(0),
+      dollars: `$${h.observedCapDollars.toFixed(2)}`,
+      hit_day: h.hitDay ?? '',
+      days_left: h.daysLeftInMonth,
+      inter_before: h.interactionsBefore.toFixed(1),
+      inter_after: h.interactionsAfter.toFixed(1),
+      drop: h.interactionsDropPct === null ? '' : pctCell(h.interactionsDropPct),
+    }));
+    this.write(formatTable(rows));
+    if (capped.length > 50) this.write(chalk.gray(`  …and ${capped.length - 50} more`));
+  }
+
   printFindings(issues: SecurityIssue[]): void {
     this.heading(`Governance findings (${issues.length})`);
     if (issues.length === 0) {

@@ -266,6 +266,54 @@ function tile(label: string, value: string, note = ''): string {
 
 // ── Sections ────────────────────────────────────────────────────────────────
 
+function capAnalysis(model: CopilotUsageModel, linked: Set<string>): string {
+  if (model.capHits.length === 0) return '';
+  const capped = model.capHits.filter((h) => h.classification === 'capped');
+  const monthEnd = model.capHits.filter((h) => h.classification === 'month-end-hit');
+  const rationed = model.capHits.filter((h) => h.classification === 'rationed');
+  const tiers =
+    model.capTiers.length > 0
+      ? `<section class="card"><h3>Observed cap tiers</h3>${table(
+          ['cap (credits)', 'cap ($)', 'users'],
+          model.capTiers.map((t) => [
+            fmt(t.observedCap, 0),
+            `$${t.observedCapDollars.toFixed(2)}`,
+            fmt(t.users.length),
+          ])
+        )}<p class="muted">Tiers are inferred from where users' monthly totals landed, not read from GitHub.</p></section>`
+      : '';
+  const cappedTable =
+    capped.length > 0
+      ? `<section class="card"><h3>Mid-month cap-hits (${capped.length})</h3>${table(
+          [
+            'login',
+            'month',
+            'cap',
+            '$',
+            'hit day',
+            'days left',
+            'inter. before',
+            'inter. after',
+            'drop',
+          ],
+          capped.map((h) => [
+            userLink(h.login, linked),
+            e(h.month),
+            fmt(h.observedCap, 0),
+            `$${h.observedCapDollars.toFixed(2)}`,
+            e(h.hitDay ?? ''),
+            fmt(h.daysLeftInMonth),
+            fmt(h.interactionsBefore, 1),
+            fmt(h.interactionsAfter, 1),
+            h.interactionsDropPct === null ? '' : pctCell(h.interactionsDropPct),
+          ]),
+          { raw: true }
+        )}</section>`
+      : `<section class="card"><p class="muted">No mid-month cap-hits.</p></section>`;
+  const summary = `<p class="muted">Capped (mid-month): ${capped.length} · Month-end hits: ${monthEnd.length} · Rationing patterns: ${rationed.length}. Mid-month cap-hits are the actionable cohort: these people had premium features blocked with days of the month remaining.</p>`;
+  return `<h2>Monthly cap analysis</h2>${summary}<div class="grid2">${tiers}${cappedTable}</div>`;
+}
+
 function funnel(model: CopilotUsageModel): string {
   const k = model.kpis;
   const steps = [
@@ -558,6 +606,7 @@ ${
       )
     : ''
 }
+${capAnalysis(model, linked)}
 <h2>Copilot coding agent</h2>
 <section class="card"><p>${fmt(model.agentPrs.opened)} PR(s) opened, ${fmt(model.agentPrs.merged)} merged${model.agentPrs.medianHoursToMerge === null ? '' : `, median ${model.agentPrs.medianHoursToMerge.toFixed(1)} hours to merge`}.</p>
 ${

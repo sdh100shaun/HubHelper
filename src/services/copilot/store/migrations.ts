@@ -368,10 +368,15 @@ CREATE INDEX idx_cap_events_month ON cap_events (scope_id, month);
 CREATE INDEX idx_cap_events_classification ON cap_events (scope_id, classification, month);
 `;
 
+const SCOPE_PRICE_SQL = `
+ALTER TABLE scopes ADD COLUMN price_per_unit REAL;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, description: 'Initial Copilot Insights schema', sql: INIT_SQL },
   { version: 2, description: 'Copilot budgets and per-user budget states', sql: BUDGETS_SQL },
   { version: 3, description: 'Monthly cap-hit events', sql: CAP_EVENTS_SQL },
+  { version: 4, description: 'Price per credit on scopes', sql: SCOPE_PRICE_SQL },
 ];
 
 /** Tables and views holding per-user rows. Reading these needs a logged reason. */
