@@ -16,6 +16,7 @@ jest.mock('@octokit/rest', () => {
   const Octokit = jest.fn().mockImplementation(() => ({
     request: mockRequest,
     paginate: mockPaginate,
+    hook: { before: jest.fn() },
     repos: {
       listForOrg: mockListForOrg,
       get: mockGetRepo,

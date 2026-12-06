@@ -7,6 +7,7 @@ const mockRequest = jest.fn<() => Promise<unknown>>();
 jest.mock('@octokit/rest', () => {
   const Octokit = jest.fn().mockImplementation(() => ({
     request: mockRequest,
+    hook: { before: jest.fn() },
   }));
   return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
 });

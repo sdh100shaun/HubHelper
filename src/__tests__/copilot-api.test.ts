@@ -163,6 +163,64 @@ describe('copilot api helpers', () => {
     expect(fetchImpl).toHaveBeenCalledWith('https://example.test/r?sig=1', { redirect: 'follow' });
   });
 
+  it('sends only ASCII header values on every request path (regression)', async () => {
+    // The `fetch` ByteString check rejects any header value with a char > 255.
+    // Both metrics (`X-GitHub-Api-Version` set) and billing (no caller headers)
+    // must pass pure-ASCII values to Octokit, so that whatever the runtime's
+    // User-Agent looks like, our own headers never trip the ByteString guard.
+    const captured: Array<{ route: string; headers: Record<string, string> }> = [];
+    const request = jest.fn(async (route: string, params: Record<string, unknown>) => {
+      captured.push({
+        route,
+        headers: (params.headers ?? {}) as Record<string, string>,
+      });
+      return { status: 200, data: {} };
+    });
+    const api = createCopilotApi({ request } as unknown as Octokit, fetch, { baseDelayMs: 1 });
+    await api.request('GET /orgs/acme/copilot/metrics/reports/organization-1-day', {
+      day: '2026-11-15',
+    });
+    await api.request('GET /organizations/acme/settings/billing/ai_credit/usage', {
+      year: 2026,
+      month: 11,
+      day: 15,
+    });
+    expect(captured).toHaveLength(2);
+    for (const { headers } of captured) {
+      for (const value of Object.values(headers)) {
+        const bad = [...value].find((ch) => (ch.codePointAt(0) ?? 0) > 255);
+        expect(bad).toBeUndefined();
+      }
+    }
+    // Metrics call must carry the pinned API version; billing call too (every
+    // path through createCopilotApi.request sets it — no caller adds it).
+    expect(captured[0].headers['X-GitHub-Api-Version']).toBe(COPILOT_API_VERSION);
+    expect(captured[1].headers['X-GitHub-Api-Version']).toBe(COPILOT_API_VERSION);
+  });
+
+  it('createGitHubClient pins an ASCII user-agent header (regression)', async () => {
+    // Import inside the test so the globally-mocked @octokit/rest supplies a
+    // hook with a jest.fn() `before` registration we can inspect.
+    const { createGitHubClient } = await import('../services/github-auth.js');
+    const client = createGitHubClient({ mode: 'pat', token: 'ghp_test' }) as unknown as {
+      hook: { before: jest.Mock };
+    };
+    // The hook registered by createGitHubClient receives each outgoing
+    // endpoint and must set a pure-ASCII user-agent.
+    const register = client.hook.before as unknown as jest.Mock;
+    expect(register).toHaveBeenCalledWith('request', expect.any(Function));
+    const hook = register.mock.calls[0][1] as (options: {
+      headers: Record<string, string>;
+    }) => void;
+    const options = { headers: {} as Record<string, string> };
+    hook(options);
+    const ua = options.headers['user-agent'];
+    expect(typeof ua).toBe('string');
+    expect(ua.length).toBeGreaterThan(0);
+    const bad = [...ua].find((ch) => (ch.codePointAt(0) ?? 0) > 255);
+    expect(bad).toBeUndefined();
+  });
+
   it('rejects plain HTTP and failed downloads', async () => {
     const fetchImpl = jest.fn(async () => ({ ok: false, status: 403, text: async () => '' }));
     const api = createCopilotApi(

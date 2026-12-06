@@ -2,6 +2,6 @@
 import { jest } from '@jest/globals';
 
 export const Octokit = Object.assign(
-  jest.fn().mockImplementation(() => ({})),
+  jest.fn().mockImplementation(() => ({ hook: { before: jest.fn() } })),
   { plugin: () => Octokit }
 );

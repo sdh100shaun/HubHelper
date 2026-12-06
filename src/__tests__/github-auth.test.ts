@@ -8,7 +8,9 @@ import {
 } from '../services/github-auth.js';
 
 jest.mock('@octokit/rest', () => {
-  const Octokit = jest.fn().mockImplementation(() => ({}));
+  const Octokit = jest.fn().mockImplementation(() => ({
+    hook: { before: jest.fn() },
+  }));
   return { Octokit: Object.assign(Octokit, { plugin: () => Octokit }) };
 });
 

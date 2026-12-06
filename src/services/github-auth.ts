@@ -118,6 +118,28 @@ function throttleOptions() {
 }
 
 /**
+ * Explicit ASCII User-Agent used for every outgoing request.
+ *
+ * Octokit's default User-Agent is assembled from `universal-user-agent`,
+ * which reads `navigator.userAgent` (Node 21+) or
+ * `Node.js/<version> (<platform>; <arch>)` (older Node). Some runtimes
+ * produce a string containing non-ASCII characters, which `fetch`'s WebIDL
+ * ByteString check rejects with "Cannot convert argument to a ByteString
+ * because the character at index N has a value of M …", failing every
+ * request before it leaves the process. Forcing a pinned ASCII User-Agent
+ * via a before-request hook — rather than passing `userAgent` to the
+ * Octokit constructor, which only *prepends* to the trail — guarantees the
+ * header is pure ASCII regardless of runtime.
+ */
+const USER_AGENT = 'hubhelper/1.0.0';
+
+function pinUserAgent(octokit: Octokit): void {
+  octokit.hook.before('request', (options) => {
+    options.headers = { ...options.headers, 'user-agent': USER_AGENT };
+  });
+}
+
+/**
  * Create an authenticated Octokit instance for either PAT or GitHub App auth.
  *
  * The returned client handles installation token refresh automatically when
@@ -129,12 +151,14 @@ export function createGitHubClient(config: AuthConfig): Octokit {
   const throttle = throttleOptions();
 
   if (config.mode === 'pat') {
-    return new ResilientOctokit({ auth: config.token, throttle });
+    const client = new ResilientOctokit({ auth: config.token, throttle });
+    pinUserAgent(client);
+    return client;
   }
 
   const privateKey = loadPrivateKey(config);
 
-  return new ResilientOctokit({
+  const client = new ResilientOctokit({
     authStrategy: createAppAuth,
     auth: {
       appId: config.appId,
@@ -143,6 +167,8 @@ export function createGitHubClient(config: AuthConfig): Octokit {
     },
     throttle,
   });
+  pinUserAgent(client);
+  return client;
 }
 
 /** Build a client straight from environment variables. */
