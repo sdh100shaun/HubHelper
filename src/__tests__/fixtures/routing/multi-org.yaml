@@ -1,0 +1,18 @@
+version: 1
+destinations:
+  sec-slack:
+    type: slack
+    webhook-url-secret: SLACK_URL
+  sec-teams:
+    type: teams
+    webhook-url-secret: TEAMS_URL
+  labs-slack:
+    type: slack
+    webhook-url-secret: LABS_SLACK_URL
+routes:
+  - organisations: [Example-Org]
+    destinations: [sec-slack, sec-teams]
+  - organisations: [example-org, labs]
+    destinations: [labs-slack, sec-slack]
+  - organisations: ["*"]
+    destinations: [sec-slack]

@@ -12,7 +12,9 @@
   ],
   "files": [
     "dist",
+    "!dist/hosted",
     "policies/*.yaml",
+    "config/*.example.yaml",
     "README.md",
     "LICENSE"
   ],
@@ -20,6 +22,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "prebuild": "npm run clean",
     "build": "tsc",
+    "build:lambda": "node scripts/build-lambda.mjs",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "lint": "biome check .",
@@ -66,11 +69,15 @@
     "node": ">=24.15.0"
   },
   "dependencies": {
+    "@aws-sdk/credential-provider-node": "^3.972.101",
     "@github/copilot-sdk": "^1.0.34",
     "@octokit/auth-app": "^8.3.0",
     "@octokit/plugin-retry": "^8.1.1",
     "@octokit/plugin-throttling": "^11.0.5",
     "@octokit/rest": "^22.0.1",
+    "@smithy/hash-node": "^4.5.2",
+    "@smithy/protocol-http": "^5.6.2",
+    "@smithy/signature-v4": "^5.7.6",
     "chalk": "^6.0.1",
     "commander": "^15.1.0",
     "dotenv": "^18.0.10",
@@ -86,11 +93,15 @@
     "test-exclude": "^7.0.1"
   },
   "devDependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1185.0",
+    "@aws-sdk/client-dynamodb": "^3.1185.0",
+    "@aws-sdk/client-secrets-manager": "^3.1185.0",
     "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.6.9",
     "@playwright/test": "^1.65.1",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
     "tsx": "^4.23.15",

@@ -157,3 +157,31 @@ export function describeAuth(config: AuthConfig): string {
   }
   return `GitHub App (appId=${config.appId}, installationId=${config.installationId})`;
 }
+
+/**
+ * Build a function that returns a client per GitHub App installation.
+ *
+ * One app installed on several organisations has one installation per
+ * organisation, and webhook payloads name the installation that sent them.
+ * Clients are cached per installation; with no ID the configured installation
+ * is used. With PAT auth the single token client is returned for every ID.
+ */
+export function createInstallationClientFactory(
+  config: AuthConfig
+): (installationId?: number) => Octokit {
+  if (config.mode === 'pat') {
+    const client = createGitHubClient(config);
+    return () => client;
+  }
+
+  const clients = new Map<string, Octokit>();
+  return (installationId?: number) => {
+    const id = String(installationId ?? config.installationId);
+    let client = clients.get(id);
+    if (!client) {
+      client = createGitHubClient({ ...config, installationId: id });
+      clients.set(id, client);
+    }
+    return client;
+  };
+}

@@ -1,6 +1,11 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { Octokit } from '@octokit/rest';
-import { createGitHubClient, describeAuth, resolveAuthFromEnv } from '../services/github-auth.js';
+import {
+  createGitHubClient,
+  createInstallationClientFactory,
+  describeAuth,
+  resolveAuthFromEnv,
+} from '../services/github-auth.js';
 
 jest.mock('@octokit/rest', () => {
   const Octokit = jest.fn().mockImplementation(() => ({}));
@@ -137,5 +142,32 @@ describe('createGitHubClient', () => {
         installationId: '99',
       })
     ).toThrow(/no privateKey or privateKeyPath/);
+  });
+});
+
+describe('createInstallationClientFactory', () => {
+  it('returns the same PAT client for every installation', () => {
+    MockOctokit.mockClear();
+    const clientFor = createInstallationClientFactory({ mode: 'pat', token: 'ghp_x' });
+    expect(clientFor(1)).toBe(clientFor(2));
+    expect(MockOctokit).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates and caches one App client per installation', () => {
+    MockOctokit.mockClear();
+    const clientFor = createInstallationClientFactory({
+      mode: 'app',
+      appId: '1',
+      installationId: '10',
+      privateKey: 'pem',
+    });
+    const a = clientFor(20);
+    expect(clientFor(20)).toBe(a);
+    clientFor();
+    expect(MockOctokit).toHaveBeenCalledTimes(2);
+    const installs = MockOctokit.mock.calls.map(
+      (call) => (call[0] as { auth: { installationId: string } }).auth.installationId
+    );
+    expect(installs).toEqual(['20', '10']);
   });
 });

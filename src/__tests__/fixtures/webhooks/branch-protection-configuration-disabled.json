@@ -1,0 +1,12 @@
+{
+  "action": "disabled",
+  "repository": {
+    "id": 100000003,
+    "name": "infra",
+    "full_name": "second-org/infra",
+    "html_url": "https://github.com/second-org/infra"
+  },
+  "organization": { "login": "second-org", "id": 200000002 },
+  "sender": { "login": "owner-user", "id": 300000001, "type": "User" },
+  "installation": { "id": 400000002 }
+}

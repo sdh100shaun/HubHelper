@@ -20,6 +20,7 @@ const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   action_failure: 'HH-GH-008',
   'security-pr-volume': 'HH-GH-009',
   'contractor-repo-access': 'HH-GH-010',
+  'default-branch-unprotected': 'HH-GH-021',
   ...COPILOT_ISSUE_CONTROL_IDS,
 };
 

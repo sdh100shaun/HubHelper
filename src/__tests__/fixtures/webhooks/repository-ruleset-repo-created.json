@@ -1,0 +1,21 @@
+{
+  "action": "created",
+  "repository_ruleset": {
+    "id": 77,
+    "name": "Require signed commits",
+    "target": "branch",
+    "source_type": "Repository",
+    "source": "example-org/web",
+    "enforcement": "active",
+    "updated_at": "2026-12-03T11:00:00Z"
+  },
+  "repository": {
+    "id": 100000002,
+    "name": "web",
+    "full_name": "example-org/web",
+    "html_url": "https://github.com/example-org/web"
+  },
+  "organization": { "login": "example-org", "id": 200000001 },
+  "sender": { "login": "renovate[bot]", "id": 500000001, "type": "Bot" },
+  "installation": { "id": 400000001 }
+}

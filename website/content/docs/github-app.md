@@ -56,7 +56,7 @@ GitHub Apps provide a more secure and scalable way to authenticate automated wor
    | **GitHub App name** | `Security Scanner` (must be unique) |
    | **Description** | `Automated security analysis for organisation repositories` |
    | **Homepage URL** | `https://github.com/sdh100shaun/gh-tools` |
-   | **Webhook** | Uncheck "Active" (not needed for this use case) |
+   | **Webhook** | Uncheck "Active" for scheduled scans; for [webhook org monitoring](/docs/features/webhook-monitoring/) keep it active |
 
 4. **Set Permissions**
 

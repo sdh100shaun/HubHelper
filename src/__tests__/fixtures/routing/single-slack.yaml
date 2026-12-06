@@ -1,0 +1,6 @@
+version: 1
+destinations:
+  s: { type: slack, webhook-url-secret: SLACK }
+routes:
+  - organisations: ["*"]
+    destinations: [s]
