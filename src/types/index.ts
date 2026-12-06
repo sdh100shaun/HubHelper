@@ -105,7 +105,8 @@ export type CopilotIssueType =
   | 'copilot-seat-sprawl'
   | 'copilot-duplicate-seat'
   | 'copilot-org-policy-drift'
-  | 'copilot-unallocated-spend';
+  | 'copilot-unallocated-spend'
+  | 'copilot-cap-exhaustion';
 
 /** Control ID for each Copilot issue type. */
 export const COPILOT_ISSUE_CONTROL_IDS: Record<CopilotIssueType, string> = {
@@ -119,6 +120,7 @@ export const COPILOT_ISSUE_CONTROL_IDS: Record<CopilotIssueType, string> = {
   'copilot-duplicate-seat': 'HH-GH-018',
   'copilot-org-policy-drift': 'HH-GH-019',
   'copilot-unallocated-spend': 'HH-GH-020',
+  'copilot-cap-exhaustion': 'HH-GH-022',
 };
 
 export interface SecurityIssue {

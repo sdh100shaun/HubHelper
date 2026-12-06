@@ -87,10 +87,10 @@ Why persist (not just compute at report time): the detection is cheap, but persi
 
 ### Policy control
 
-Add `HH-GH-021` under `kind: github.copilot` in `policies/catalog.yaml`:
+Add `HH-GH-022` under `kind: github.copilot` in `policies/catalog.yaml`:
 
 ```yaml
-- id: HH-GH-021
+- id: HH-GH-022
   statement: A seat hit its monthly Copilot credit cap with meaningful month remaining.
   family: copilot-spend
   evaluator:
@@ -139,9 +139,9 @@ Include in `policies/copilot.yaml` under the `include` list; keep out of `defaul
 ### Automation hooks (the "auto later" part)
 
 1. **Scheduled sync**: `/schedule hubhelper copilot sync --org dvsa` already covers data refresh. `copilot sync` becomes responsible for also running `computeCapHits` and upserting `cap_events`, so every scheduled run has fresh cap events available locally. No extra scheduling needed.
-2. **Policy evaluation**: once `HH-GH-021` is registered, any command that evaluates policies (`copilot report`, `watch --copilot`) picks it up. In the existing `policy/engine.ts` flow it needs no bespoke orchestration.
+2. **Policy evaluation**: once `HH-GH-022` is registered, any command that evaluates policies (`copilot report`, `watch --copilot`) picks it up. In the existing `policy/engine.ts` flow it needs no bespoke orchestration.
 3. **`watch --copilot`**: the parent `COPILOT_INSIGHTS_PLAN.md` lists this as "not built yet". When it's implemented, cap-exhaustion findings will flow through `change-detector.ts` deduplication for free because the evaluator uses a stable `cap:{scope}:{login}:{month}` fingerprint — each cap-hit alerts once per month.
-4. **GitHub Action**: `.github/workflows/copilot-insights.yml` (to be added) runs `copilot sync && copilot report --anonymise --output reports/<date>/dashboard.html` on a weekly cron, commits the HTML to a `copilot-insights-reports` branch, and opens a PR if any new `HH-GH-021` findings were detected. Anonymised so the auto-run doesn't need a logged reason.
+4. **GitHub Action**: `.github/workflows/copilot-insights.yml` (to be added) runs `copilot sync && copilot report --anonymise --output reports/<date>/dashboard.html` on a weekly cron, commits the HTML to a `copilot-insights-reports` branch, and opens a PR if any new `HH-GH-022` findings were detected. Anonymised so the auto-run doesn't need a logged reason.
 5. **Access log**: the `copilot caps` command names individuals and therefore writes to `access_log` via the existing `access-control.ts` plumbing. Scheduled runs use `--anonymise` and skip the reason requirement, consistent with how `copilot report` handles it today.
 
 ## Delivery slices (one PR each)
@@ -149,7 +149,7 @@ Include in `policies/copilot.yaml` under the `include` list; keep out of `defaul
 1. **`feat(copilot): detect monthly cap-hit events and persist to cap_events`**
    Pure detection function in `src/services/copilot/cap-detector.ts`, migration `0002_cap_events.sql`, aggregator wire-up, unit tests. No user-facing output yet.
 
-2. **`feat(policy): add HH-GH-021 copilot-cap-exhaustion control`**
+2. **`feat(policy): add HH-GH-022 copilot-cap-exhaustion control`**
    Evaluator, catalog entry, inclusion in `copilot.yaml`, tests covering `capped`, `month-end-hit`, `rationed`, `unconstrained`, and the `min-days-left` parameter.
 
 3. **`feat(copilot): render cap analysis in console and html reports`**

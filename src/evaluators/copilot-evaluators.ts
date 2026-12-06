@@ -350,3 +350,50 @@ export class CopilotUnallocatedSpendEvaluator extends CopilotEvaluator {
     ];
   }
 }
+
+/** First-day-of-month for `monthsBack` months before `reference` ('YYYY-MM-DD'). */
+function monthsAgoBoundary(reference: string, monthsBack: number): string {
+  const [y, m] = reference.slice(0, 7).split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 - monthsBack, 1));
+  return target.toISOString().slice(0, 7);
+}
+
+@registerEvaluator('copilot-cap-exhaustion')
+export class CopilotCapExhaustionEvaluator extends CopilotEvaluator {
+  readonly controlId = 'HH-GH-022';
+  protected readonly issueType = 'copilot-cap-exhaustion' as const;
+
+  protected check(model: CopilotUsageModel, p: Record<string, unknown>, severity: Severity) {
+    const minDaysLeft = this.number(p, 'min_days_left', 3);
+    const lookbackMonths = this.number(p, 'lookback_months', 2);
+    const sinceMonth = monthsAgoBoundary(model.range.to, lookbackMonths);
+    return model.capHits
+      .filter(
+        (hit) =>
+          hit.classification === 'capped' &&
+          hit.daysLeftInMonth >= minDaysLeft &&
+          hit.month >= sinceMonth
+      )
+      .map((hit) =>
+        this.issue(
+          model,
+          severity,
+          hit.login,
+          `${hit.login} exhausted their Copilot credit cap (${hit.observedCap.toFixed(0)} credits, ~$${hit.observedCapDollars.toFixed(2)}) on ${hit.hitDay} with ${hit.daysLeftInMonth} day(s) left in ${hit.month}`,
+          {
+            login: hit.login,
+            month: hit.month,
+            hit_day: hit.hitDay,
+            observed_cap: hit.observedCap,
+            observed_cap_dollars: hit.observedCapDollars,
+            final_total: hit.finalTotal,
+            days_left_in_month: hit.daysLeftInMonth,
+            interactions_before: hit.interactionsBefore,
+            interactions_after: hit.interactionsAfter,
+            interactions_drop_pct: hit.interactionsDropPct,
+            fingerprint: `cap:${scopeSlug(model.scope)}:${hit.login}:${hit.month}`,
+          }
+        )
+      );
+  }
+}

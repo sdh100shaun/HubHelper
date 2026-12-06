@@ -2,6 +2,7 @@ import path from 'node:path';
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import {
   CopilotAgentPrUnreviewedEvaluator,
+  CopilotCapExhaustionEvaluator,
   CopilotDuplicateSeatEvaluator,
   CopilotIdleSeatEvaluator,
   CopilotOrgPolicyDriftEvaluator,
@@ -193,17 +194,95 @@ describe('Copilot evaluators', () => {
     const noCredits = { ...ent, kpis: { ...ent.kpis, aiCreditsUsed: 0 } };
     expect(await run(new CopilotUnallocatedSpendEvaluator(), noCredits)).toEqual([]);
   });
+
+  it('HH-GH-022 flags mid-month cap exhaustion', async () => {
+    const withCapHits: CopilotUsageModel = {
+      ...org,
+      range: { from: '2026-11-01', to: '2026-11-30' },
+      capHits: [
+        {
+          login: 'ahmed',
+          month: '2026-11',
+          observedCap: 4500,
+          observedCapDollars: 45,
+          finalTotal: 4500,
+          hitDay: '2026-11-11',
+          daysLeftInMonth: 19,
+          classification: 'capped',
+          interactionsBefore: 14,
+          interactionsAfter: 2.3,
+          interactionsDropPct: 0.836,
+          reportDaysAfterHit: 4,
+        },
+        {
+          login: 'karen',
+          month: '2026-11',
+          observedCap: 4500,
+          observedCapDollars: 45,
+          finalTotal: 4500,
+          hitDay: '2026-11-29',
+          daysLeftInMonth: 1,
+          classification: 'capped',
+          interactionsBefore: 5,
+          interactionsAfter: 0,
+          interactionsDropPct: 1,
+          reportDaysAfterHit: 0,
+        },
+        {
+          login: 'dan',
+          month: '2026-11',
+          observedCap: 7000,
+          observedCapDollars: 70,
+          finalTotal: 7000,
+          hitDay: '2026-11-25',
+          daysLeftInMonth: 5,
+          classification: 'month-end-hit',
+          interactionsBefore: 8,
+          interactionsAfter: 0,
+          interactionsDropPct: 1,
+          reportDaysAfterHit: 0,
+        },
+      ],
+    };
+    const issues = await run(new CopilotCapExhaustionEvaluator(), withCapHits);
+    // Only the `capped` ahmed meets min_days_left >= 3; karen has only 1 day left; dan is month-end-hit (wrong class).
+    expect(issues).toHaveLength(1);
+    expect(issues[0].description).toContain('ahmed');
+    expect(issues[0].description).toContain('2026-11');
+    expect(issues[0].details.fingerprint).toBe('cap:acme:ahmed:2026-11');
+
+    const strict = await run(new CopilotCapExhaustionEvaluator(), withCapHits, {
+      min_days_left: 20,
+    });
+    expect(strict).toEqual([]);
+
+    const loose = await run(new CopilotCapExhaustionEvaluator(), withCapHits, { min_days_left: 1 });
+    expect(loose).toHaveLength(2); // ahmed + karen
+
+    // Lookback: narrow to the single month 2026-11 (lookback 0 months → sinceMonth = 2026-11)
+    const narrow = await run(new CopilotCapExhaustionEvaluator(), withCapHits, {
+      lookback_months: 0,
+      min_days_left: 1,
+    });
+    expect(narrow).toHaveLength(2);
+
+    // Not-applicable when the engine has no copilot model
+    const na = await new CopilotCapExhaustionEvaluator().evaluate(ctx(), {}, 'low');
+    expect(na.issues).toEqual([]);
+    expect(na.metadata?.notAssessed).toBe(true);
+  });
 });
 
 describe('Copilot policy profiles', () => {
   const policies = path.resolve(__dirname, '../../policies');
 
-  it('the copilot profile evaluates all ten controls against a model', async () => {
+  it('the copilot profile evaluates all eleven controls against a model', async () => {
     const engine = new PolicyEngine();
     await engine.loadPolicy(path.join(policies, 'copilot.yaml'));
     const result = await engine.evaluate([], [], [], undefined, ent);
-    expect(result.statistics.controlsEvaluated).toBe(10);
+    expect(result.statistics.controlsEvaluated).toBe(11);
     const types = new Set(result.issues.map((i) => i.type));
+    // HH-GH-022 has no cap-hits in the fixture, so it doesn't contribute to the type set.
     expect(types).toEqual(
       new Set([
         'copilot-idle-seat',

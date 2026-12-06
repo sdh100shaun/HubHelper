@@ -50,6 +50,7 @@ export const DetectorTypeSchema = z.enum([
   'copilot-duplicate-seat',
   'copilot-org-policy-drift',
   'copilot-unallocated-spend',
+  'copilot-cap-exhaustion',
 ]);
 export type DetectorType = z.infer<typeof DetectorTypeSchema>;
 

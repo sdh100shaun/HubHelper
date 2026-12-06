@@ -24,6 +24,7 @@ controls:
     - HH-GH-018  # Duplicate seats (enterprise)
     - HH-GH-019  # Policy drift between orgs (enterprise)
     - HH-GH-020  # Spend without a cost centre (enterprise)
+    - HH-GH-022  # Monthly cap exhaustion
 
   tailoring:
     - control-id: HH-GH-011
@@ -43,6 +44,10 @@ controls:
       parameter-values:
         baseline:
           - public_code_suggestions=block
+    - control-id: HH-GH-022
+      parameter-values:
+        min_days_left: 3
+        lookback_months: 2
 
 scope:
   lookback-days: 28

@@ -626,3 +626,33 @@ controls:
         - SA-10 # Developer Configuration Management
       CIS-Controls:
         - "4.1" # Establish and Maintain a Secure Configuration Process
+
+  # ========================================================================
+  # HH-GH-022: Copilot monthly cap exhaustion
+  # ========================================================================
+  - id: HH-GH-022
+    statement: >
+      A Copilot seat SHOULD NOT exhaust its monthly premium-credit cap with
+      meaningful time left in the month. A hard-stop cap-hit blocks premium
+      features for the rest of the month and is an enablement signal
+      (training, allowance uplift, or alternate plan).
+    family: Copilot Spend
+    evaluator:
+      kind: github.copilot
+      detector: copilot-cap-exhaustion
+    parameter:
+      - id: min_days_left
+        label: Minimum days left in the month for a cap-hit to fire a finding
+        type: number
+        default: 3
+      - id: lookback_months
+        label: How many recent months to evaluate
+        type: number
+        default: 2
+    default-severity: medium
+    mappings:
+      NIST-800-53:
+        - AC-2(3) # Disable Accounts (idle / constrained seats)
+        - SA-9 # External System Services
+      CIS-Controls:
+        - "4.2" # Resource utilisation limits

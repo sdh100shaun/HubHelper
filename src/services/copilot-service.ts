@@ -328,6 +328,8 @@ ${snippetSection}`;
         `Copilot setting ${i.details.setting} in ${i.repository} is "${i.details.actual}" but the baseline is "${i.details.expected}".`,
       'copilot-unallocated-spend': (i) =>
         `${i.details.unallocated_pct}% of Copilot usage is not assigned to any cost centre, so it cannot be charged back.`,
+      'copilot-cap-exhaustion': (i) =>
+        `${i.details.login} exhausted their Copilot monthly credit cap (~$${i.details.observed_cap_dollars}) on ${i.details.hit_day} with ${i.details.days_left_in_month} day(s) of ${i.details.month} remaining. Premium features will stay blocked until the next month; consider training, an allowance uplift, or switching plans.`,
     };
     return map[issue.type]?.(issue) ?? issue.description;
   }
