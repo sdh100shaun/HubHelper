@@ -475,6 +475,42 @@ If a tool says a reason is required, tell the user to re-run the command with --
           }
         },
       }),
+      defineTool('list_cap_hits', {
+        description:
+          'Monthly Copilot cap-hit events in the window. Optional `month` (YYYY-MM) and `classification` (capped|month-end-hit|rationed|all, default capped) filters. Names individuals — requires a logged reason.',
+        parameters: params({ month: { type: 'string' }, classification: { type: 'string' } }, []),
+        handler: (args: unknown) => {
+          const month = arg(args, 'month');
+          const raw = arg(args, 'classification') ?? 'capped';
+          const classification = ['capped', 'month-end-hit', 'rationed', 'all'].includes(raw)
+            ? (raw as 'capped' | 'month-end-hit' | 'rationed' | 'all')
+            : 'capped';
+          if (!context.reasonGiven) {
+            return 'Reason required: cap-hit events name individuals and need --reason "<why>".';
+          }
+          let hits = [...usage.capHits];
+          if (month) hits = hits.filter((h) => h.month === month);
+          if (classification !== 'all')
+            hits = hits.filter((h) => h.classification === classification);
+          return json({ count: hits.length, tiers: usage.capTiers, hits });
+        },
+      }),
+      defineTool('get_cap_history', {
+        description:
+          "One named person's Copilot cap history in the window. Requires a logged reason.",
+        parameters: params({ login: { type: 'string' } }, ['login']),
+        handler: (args: unknown) => {
+          const login = arg(args, 'login');
+          if (!login) return 'A login is required';
+          if (!context.reasonGiven) {
+            return 'Reason required: cap history for a named individual needs --reason "<why>".';
+          }
+          const history = usage.capHits.filter(
+            (h) => h.login.toLowerCase() === login.toLowerCase()
+          );
+          return json({ login, count: history.length, history });
+        },
+      }),
     ];
   }
 
