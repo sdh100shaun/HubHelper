@@ -72,12 +72,14 @@ For local commands and guidance on adding regression coverage, see
 
 Checks that the pull request title and every commit subject follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), using the types in `CLAUDE.md`.
-Squash merges use the title as the commit message, so the title matters most. Merge commits, the Revert
-button's default title and committed review suggestions are skipped. The check lives in
+Squash merges use the title as the commit message, so the title matters most. In commits, merge commits, the
+Revert button's default title and committed review suggestions are skipped; the title gets no such exemption.
+Commits are listed with `git log`, so pull requests of any size are fully checked, and the step fails if they
+cannot be listed. The check lives in
 `scripts/check-conventional-commits.mjs`, which you can also run locally:
 
 ```bash
-node scripts/check-conventional-commits.mjs "feat(api): add a thing"
+node scripts/check-conventional-commits.mjs --title "feat(api): add a thing"
 git log --format=%s origin/main..HEAD | node scripts/check-conventional-commits.mjs
 ```
 

@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   group: conventional-commits-${{ github.event.pull_request.number }}
@@ -18,8 +17,15 @@ jobs:
   check:
     name: Conventional Commits
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        # Explicit bash adds -o pipefail, so a failing command in a pipe fails the step.
+        shell: bash
     steps:
+      # Full history, so every commit in the pull request can be listed from git.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -29,14 +35,13 @@ jobs:
       - name: Check pull request title
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: node scripts/check-conventional-commits.mjs "$PR_TITLE"
+        run: node scripts/check-conventional-commits.mjs --title "$PR_TITLE"
 
+      # git log has no page limit, unlike the pull request commits API.
       - name: Check commit messages
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          gh api "repos/$REPO/pulls/$PR_NUMBER/commits?per_page=100" \
-            --jq '.[].commit.message | split("\n")[0]' \
+          git log --format=%s "origin/$BASE_REF..$HEAD_SHA" \
             | node scripts/check-conventional-commits.mjs

@@ -4,8 +4,10 @@
  * using the types CLAUDE.md allows. Squash merges use the pull request title as the
  * commit message, so the title matters most.
  *
- * Usage: check-conventional-commits.mjs "<subject>" ...   (or one subject per line on stdin)
- * Exits 1 and lists every subject that does not match.
+ * Usage: check-conventional-commits.mjs [--title] "<subject>" ...   (or one subject per line on stdin)
+ * Exits 1 and lists every subject that does not match, or when there is nothing to check.
+ * --title checks a pull request title: it becomes the squash commit, so GitHub's own
+ * merge and suggestion subjects are not exempt there.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -37,18 +39,32 @@ const GITHUB_GENERATED =
 /** @param {string} subject */
 export const isConventional = (subject) => PATTERN.test(subject);
 
-/** @param {string[]} subjects @returns {string[]} the subjects that fail the check */
-export const findInvalid = (subjects) =>
+/**
+ * @param {string[]} subjects
+ * @param {{ title?: boolean }} [options] title: no GitHub-generated exemptions
+ * @returns {string[]} the subjects that fail the check
+ */
+export const findInvalid = (subjects, { title = false } = {}) =>
   subjects
     .map((s) => s.trim())
-    .filter((s) => s && !GITHUB_GENERATED.test(s) && !isConventional(s));
+    .filter((s) => s && !(!title && GITHUB_GENERATED.test(s)) && !isConventional(s));
 
 const main = () => {
   const args = process.argv.slice(2);
-  const subjects = args.length > 0 ? args : readFileSync(0, 'utf-8').split('\n');
-  const invalid = findInvalid(subjects);
+  const title = args[0] === '--title';
+  if (title) args.shift();
+  const subjects = (args.length > 0 ? args : readFileSync(0, 'utf-8').split('\n')).filter((s) =>
+    s.trim()
+  );
+  // Nothing to check usually means fetching the subjects failed: fail rather than pass.
+  if (subjects.length === 0) {
+    console.error('No subjects to check.');
+    process.exitCode = 1;
+    return;
+  }
+  const invalid = findInvalid(subjects, { title });
   if (invalid.length === 0) {
-    console.log(`All ${subjects.filter((s) => s.trim()).length} checked subjects are conventional.`);
+    console.log(`All ${subjects.length} checked subjects are conventional.`);
     return;
   }
   for (const subject of invalid) console.error(`Not a conventional commit: ${subject}`);

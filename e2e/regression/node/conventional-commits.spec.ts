@@ -55,6 +55,34 @@ test.describe('conventional commit check', () => {
     ).toEqual(['Apply suggestions from code review to the parser', 'Merge stuff']);
   });
 
+  test('a pull request title gets no GitHub-generated exemptions', () => {
+    const generated = [
+      "Merge branch 'main' into feature",
+      'Apply suggestions from code review',
+      'Revert "feat: add a thing"',
+    ];
+    expect(findInvalid(generated, { title: true })).toEqual(generated);
+    expect(findInvalid(['revert: feat: add a thing'], { title: true })).toEqual([]);
+  });
+
+  test('the CLI checks a title with --title', () => {
+    const r = spawnSync(
+      process.execPath,
+      [SCRIPT, '--title', 'Apply suggestions from code review'],
+      {
+        encoding: 'utf-8',
+      }
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Not a conventional commit: Apply suggestions from code review');
+  });
+
+  test('the CLI fails when there is nothing to check', () => {
+    const r = spawnSync(process.execPath, [SCRIPT], { encoding: 'utf-8', input: '\n' });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('No subjects to check.');
+  });
+
   test('the CLI lists every failing subject and exits 1', () => {
     const r = spawnSync(process.execPath, [SCRIPT, 'fix: ok', 'Feat/regression tests', 'oops'], {
       encoding: 'utf-8',
