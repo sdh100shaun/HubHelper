@@ -35,7 +35,7 @@ test.describe('conventional commit check', () => {
     });
   }
 
-  test('skips subjects GitHub generates and blank lines', () => {
+  test('skips subjects GitHub and Copilot generate, and blank lines', () => {
     expect(
       findInvalid([
         "Merge branch 'main' into feature",
@@ -43,23 +43,34 @@ test.describe('conventional commit check', () => {
         'Revert "feat: add a thing"',
         'Apply suggestion from code review',
         'Apply suggestions from code review',
+        'Update src/index.ts',
+        'Update getting-started.md',
+        'Initial plan',
+        'Potential fix for pull request finding',
+        'Potential fix for code scanning alert no. 3: Incomplete URL sanitization',
         '',
         'fix: real change',
       ])
     ).toEqual([]);
   });
 
-  test('only exact GitHub-generated subjects are skipped', () => {
-    expect(
-      findInvalid(['Apply suggestions from code review to the parser', 'Merge stuff'])
-    ).toEqual(['Apply suggestions from code review to the parser', 'Merge stuff']);
+  test('only exact generated subjects are skipped', () => {
+    const lookalikes = [
+      'Apply suggestions from code review to the parser',
+      'Merge stuff',
+      'Update the readme',
+      'Initial plan for the parser',
+    ];
+    expect(findInvalid(lookalikes)).toEqual(lookalikes);
   });
 
-  test('a pull request title gets no GitHub-generated exemptions', () => {
+  test('a pull request title gets no exemptions for generated subjects', () => {
     const generated = [
       "Merge branch 'main' into feature",
       'Apply suggestions from code review',
       'Revert "feat: add a thing"',
+      'Update src/index.ts',
+      'Initial plan',
     ];
     expect(findInvalid(generated, { title: true })).toEqual(generated);
     expect(findInvalid(['revert: feat: add a thing'], { title: true })).toEqual([]);
@@ -99,6 +110,6 @@ test.describe('conventional commit check', () => {
       input: 'feat: one\nfix(api): two\n',
     });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('All 2 checked subjects are conventional.');
+    expect(r.stdout).toContain('Checked 2 subjects');
   });
 });

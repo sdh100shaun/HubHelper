@@ -72,8 +72,11 @@ For local commands and guidance on adding regression coverage, see
 
 Checks that the pull request title and every commit subject follow
 [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), using the types in `CLAUDE.md`.
-Squash merges use the title as the commit message, so the title matters most. In commits, merge commits, the
-Revert button's default title and committed review suggestions are skipped; the title gets no such exemption.
+Squash merges use the title as the commit message, so the title matters most. In commits, subjects that GitHub
+and Copilot write themselves are skipped: merge commits, the Revert button's default title, committed review
+suggestions and browser edits (`Update <file>`), the Copilot coding agent's `Initial plan` and Copilot
+Autofix's `Potential fix for …`. The title gets no such exemption, and nor does a pull request's only commit,
+because the repository's squash setting uses a lone commit's message instead of the title.
 Commits are listed with `git log`, so pull requests of any size are fully checked, and the step fails if they
 cannot be listed. The check lives in
 `scripts/check-conventional-commits.mjs`, which you can also run locally:

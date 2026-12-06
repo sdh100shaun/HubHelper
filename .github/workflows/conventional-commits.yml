@@ -37,11 +37,16 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/check-conventional-commits.mjs --title "$PR_TITLE"
 
-      # git log has no page limit, unlike the pull request commits API.
+      # git log has no page limit, unlike the pull request commits API. A lone commit is
+      # checked like the title: squash merges use its message instead of the title.
       - name: Check commit messages
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git log --format=%s "origin/$BASE_REF..$HEAD_SHA" \
-            | node scripts/check-conventional-commits.mjs
+          subjects=$(git log --format=%s "origin/$BASE_REF..$HEAD_SHA")
+          if [ "$(printf '%s\n' "$subjects" | grep -c .)" -eq 1 ]; then
+            node scripts/check-conventional-commits.mjs --title "$subjects"
+          else
+            printf '%s\n' "$subjects" | node scripts/check-conventional-commits.mjs
+          fi
