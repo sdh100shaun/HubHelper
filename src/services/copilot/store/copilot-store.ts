@@ -27,6 +27,7 @@ import type {
   UserTeamDay,
 } from '../../../types/copilot.js';
 import { scopeStorageKey } from '../../../types/copilot.js';
+import type { CapHit } from '../cap-detector.js';
 import { addDays } from '../dates.js';
 import { openDatabase, withTransaction } from './database.js';
 import { migrate } from './migrations.js';
@@ -450,6 +451,112 @@ export class CopilotStore {
       day: r.day,
       consumedAmount: r.consumed,
       targetAmount: r.target_amount,
+    }));
+  }
+
+  /**
+   * Upsert detected cap-hit events. Users whose login isn't in `users` are
+   * skipped (the FK requires them); the caller should ensure users are
+   * populated via `ingestUserDays` first. Returns the number of rows written.
+   */
+  upsertCapEvents(scopeId: number, hits: readonly CapHit[], detectedAt: string): number {
+    if (hits.length === 0) return 0;
+    let written = 0;
+    withTransaction(this.db, () => {
+      const lookup = this.db.prepare('SELECT id FROM users WHERE login = ? COLLATE NOCASE LIMIT 1');
+      const insert = this.db.prepare(
+        `INSERT OR REPLACE INTO cap_events
+         (scope_id, user_id, month, observed_cap, observed_cap_dollars, final_total,
+          hit_day, days_left_in_month, classification,
+          interactions_before, interactions_after, interactions_drop_pct,
+          report_days_after_hit, detected_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const h of hits) {
+        const row = lookup.get(h.login) as { id: number } | undefined;
+        if (!row) continue;
+        insert.run(
+          scopeId,
+          row.id,
+          h.month,
+          h.observedCap,
+          h.observedCapDollars,
+          h.finalTotal,
+          v(h.hitDay),
+          h.daysLeftInMonth,
+          h.classification,
+          h.interactionsBefore,
+          h.interactionsAfter,
+          v(h.interactionsDropPct),
+          h.reportDaysAfterHit,
+          detectedAt
+        );
+        written++;
+      }
+    });
+    return written;
+  }
+
+  /** Read cap events for a scope, optionally filtered by month range. */
+  listCapEvents(
+    scopeId: number,
+    options: {
+      fromMonth?: string;
+      toMonth?: string;
+      classification?: CapHit['classification'];
+    } = {}
+  ): CapHit[] {
+    const clauses: string[] = ['c.scope_id = ?'];
+    const params: SQLInputValue[] = [scopeId];
+    if (options.fromMonth) {
+      clauses.push('c.month >= ?');
+      params.push(options.fromMonth);
+    }
+    if (options.toMonth) {
+      clauses.push('c.month <= ?');
+      params.push(options.toMonth);
+    }
+    if (options.classification) {
+      clauses.push('c.classification = ?');
+      params.push(options.classification);
+    }
+    const rows = this.db
+      .prepare(
+        `SELECT u.login, c.month, c.observed_cap, c.observed_cap_dollars, c.final_total,
+                c.hit_day, c.days_left_in_month, c.classification,
+                c.interactions_before, c.interactions_after, c.interactions_drop_pct,
+                c.report_days_after_hit
+         FROM cap_events c JOIN users u ON u.id = c.user_id
+         WHERE ${clauses.join(' AND ')}
+         ORDER BY c.month, c.classification, u.login`
+      )
+      .all(...params) as Array<{
+      login: string;
+      month: string;
+      observed_cap: number;
+      observed_cap_dollars: number;
+      final_total: number;
+      hit_day: string | null;
+      days_left_in_month: number;
+      classification: CapHit['classification'];
+      interactions_before: number;
+      interactions_after: number;
+      interactions_drop_pct: number | null;
+      report_days_after_hit: number;
+    }>;
+    return rows.map((r) => ({
+      login: r.login,
+      month: r.month,
+      observedCap: r.observed_cap,
+      observedCapDollars: r.observed_cap_dollars,
+      finalTotal: r.final_total,
+      hitDay: r.hit_day,
+      daysLeftInMonth: r.days_left_in_month,
+      classification: r.classification,
+      interactionsBefore: r.interactions_before,
+      interactionsAfter: r.interactions_after,
+      interactionsDropPct: r.interactions_drop_pct,
+      reportDaysAfterHit: r.report_days_after_hit,
     }));
   }
 

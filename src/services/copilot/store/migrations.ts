@@ -346,9 +346,32 @@ CREATE TABLE budget_user_states (
 CREATE INDEX idx_budget_user_states_login ON budget_user_states (login, day);
 `;
 
+const CAP_EVENTS_SQL = `
+CREATE TABLE cap_events (
+  scope_id INTEGER NOT NULL REFERENCES scopes(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  month TEXT NOT NULL,
+  observed_cap REAL NOT NULL,
+  observed_cap_dollars REAL NOT NULL DEFAULT 0,
+  final_total REAL NOT NULL,
+  hit_day TEXT,
+  days_left_in_month INTEGER NOT NULL DEFAULT 0,
+  classification TEXT NOT NULL CHECK (classification IN ('capped','month-end-hit','rationed','unconstrained')),
+  interactions_before REAL NOT NULL DEFAULT 0,
+  interactions_after REAL NOT NULL DEFAULT 0,
+  interactions_drop_pct REAL,
+  report_days_after_hit INTEGER NOT NULL DEFAULT 0,
+  detected_at TEXT NOT NULL,
+  PRIMARY KEY (scope_id, user_id, month)
+);
+CREATE INDEX idx_cap_events_month ON cap_events (scope_id, month);
+CREATE INDEX idx_cap_events_classification ON cap_events (scope_id, classification, month);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, description: 'Initial Copilot Insights schema', sql: INIT_SQL },
   { version: 2, description: 'Copilot budgets and per-user budget states', sql: BUDGETS_SQL },
+  { version: 3, description: 'Monthly cap-hit events', sql: CAP_EVENTS_SQL },
 ];
 
 /** Tables and views holding per-user rows. Reading these needs a logged reason. */
@@ -371,6 +394,7 @@ export const USER_LEVEL_OBJECTS: readonly string[] = [
   'cost_centre_members',
   'findings',
   'budget_user_states',
+  'cap_events',
 ];
 
 export function currentVersion(db: DatabaseSync): number {

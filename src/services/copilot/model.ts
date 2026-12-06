@@ -6,7 +6,10 @@
  */
 
 import type { CopilotOrgSettings, CopilotScope, FeatureCategory } from '../../types/copilot.js';
+import type { CapHit, CapTier } from './cap-detector.js';
 import type { DateRange } from './dates.js';
+
+export type { CapHit, CapTier } from './cap-detector.js';
 
 export interface DailyPoint {
   day: string;
@@ -157,5 +160,7 @@ export interface CopilotUsageModel {
   spend: SpendSummary;
   agentPrs: AgentPrSummary;
   anomalies: Anomaly[];
+  capHits: CapHit[];
+  capTiers: CapTier[];
   dataQuality: { suppressedDays: string[]; missingDays: string[]; flaggedDays: string[] };
 }

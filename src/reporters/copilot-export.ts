@@ -307,5 +307,10 @@ export function anonymiseModel(model: CopilotUsageModel): CopilotUsageModel {
         requestedBy: p.requestedBy ? pseudonym(p.requestedBy) : null,
       })),
     },
+    capHits: model.capHits.map((h) => ({ ...h, login: pseudonym(h.login) })),
+    capTiers: model.capTiers.map((t) => ({
+      ...t,
+      users: t.users.map((u) => pseudonym(u)),
+    })),
   };
 }

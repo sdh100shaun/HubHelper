@@ -12,6 +12,12 @@
 import type { SQLInputValue } from 'node:sqlite';
 import type { CopilotOrgSettings, CopilotScope, FeatureCategory } from '../../types/copilot.js';
 import { classifyFeature } from '../../types/copilot.js';
+import {
+  type CapDetectorOptions,
+  computeCapHits,
+  groupCapTiers,
+  type UserDailyRow,
+} from './cap-detector.js';
 import { type DateRange, dayRange, daysBetween, monthRange } from './dates.js';
 import type {
   AgentPrSummary,
@@ -95,11 +101,28 @@ function placeholders(values: readonly unknown[]): string {
   return values.map(() => '?').join(', ');
 }
 
+/** AI-credit unit price in dollars. Overridden per-scope in a later slice. */
+export const DEFAULT_CREDIT_PRICE = 0.01;
+
+export interface CopilotUsageAggregatorOptions {
+  /** Dollars per AI credit used by cap-dollar calculations. Defaults to 0.01 (observed on dvsa, 2026-11). */
+  pricePerUnit?: number;
+  /** Options passed through to the cap detector. */
+  capDetector?: CapDetectorOptions;
+}
+
 export class CopilotUsageAggregator {
+  private readonly pricePerUnit: number;
+  private readonly capOptions: CapDetectorOptions;
+
   constructor(
     private readonly store: CopilotStore,
-    private readonly now: () => Date = () => new Date()
-  ) {}
+    private readonly now: () => Date = () => new Date(),
+    options: CopilotUsageAggregatorOptions = {}
+  ) {
+    this.pricePerUnit = options.pricePerUnit ?? DEFAULT_CREDIT_PRICE;
+    this.capOptions = options.capDetector ?? {};
+  }
 
   private all<T>(sql: string, ...params: SQLInputValue[]): T[] {
     return this.store.db.prepare(sql).all(...params) as T[];
@@ -141,6 +164,13 @@ export class CopilotUsageAggregator {
 
     const cohorts: CopilotUsageModel['cohorts'] = { power: 0, regular: 0, casual: 0, dormant: 0 };
     for (const u of users) cohorts[u.cohort]++;
+
+    const capHits = computeCapHits(
+      this.userDailyRows(scopeId, range),
+      this.pricePerUnit,
+      this.capOptions
+    );
+    const capTiers = groupCapTiers(capHits);
 
     return {
       scope,
@@ -192,6 +222,8 @@ export class CopilotUsageAggregator {
           'agent turns'
         ),
       ].sort((a, b) => Math.abs(b.zScore) - Math.abs(a.zScore)),
+      capHits,
+      capTiers,
       dataQuality: {
         suppressedDays: daily.filter((d) => d.status === 'suppressed').map((d) => d.day),
         missingDays: daily
@@ -203,6 +235,29 @@ export class CopilotUsageAggregator {
   }
 
   // ── Daily series ──────────────────────────────────────────────────────────
+
+  /** Per-user, per-day credits and interactions in the range. Feeds the cap detector. */
+  private userDailyRows(scopeId: number, range: DateRange): UserDailyRow[] {
+    const rows = this.all<{
+      login: string;
+      day: string;
+      ai_credits_used: number;
+      interactions: number;
+    }>(
+      `SELECT u.login, m.day, m.ai_credits_used, m.interactions
+       FROM user_day_metrics m JOIN users u ON u.id = m.user_id
+       WHERE m.scope_id = ? AND m.day BETWEEN ? AND ?`,
+      scopeId,
+      range.from,
+      range.to
+    );
+    return rows.map((r) => ({
+      login: r.login,
+      day: r.day,
+      aiCreditsUsed: r.ai_credits_used,
+      interactions: r.interactions,
+    }));
+  }
 
   private daily(scopeId: number, range: DateRange): DailyPoint[] {
     const statuses = this.store.dayStatuses(scopeId, 'users-1-day', range.from, range.to);

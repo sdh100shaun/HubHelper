@@ -72,7 +72,7 @@ describe('Copilot database', () => {
 
   it('rejects a schema newer than this version and is idempotent', () => {
     const db = openDatabase(':memory:');
-    expect(migrate(db)).toEqual([1, 2]);
+    expect(migrate(db)).toEqual([1, 2, 3]);
     expect(migrate(db)).toEqual([]);
     db.exec('PRAGMA user_version = 99');
     expect(() => migrate(db)).toThrow('newer');
@@ -411,5 +411,99 @@ describe('CopilotStore', () => {
       }
     );
     expect(store.db.prepare('SELECT COUNT(*) AS n FROM ai_summaries').get()).toEqual({ n: 0 });
+  });
+
+  describe('cap_events', () => {
+    const baseHit = {
+      month: '2026-11',
+      observedCap: 4500,
+      observedCapDollars: 45,
+      finalTotal: 4500,
+      hitDay: '2026-11-11',
+      daysLeftInMonth: 19,
+      classification: 'capped' as const,
+      interactionsBefore: 12.5,
+      interactionsAfter: 2.3,
+      interactionsDropPct: 0.816,
+      reportDaysAfterHit: 3,
+    };
+
+    it('upserts cap events for known users and skips unknown logins', () => {
+      const store = CopilotStore.open(':memory:');
+      const id = store.ensureScope(ORG);
+      // Seed one user via ingestUserDays so the FK can resolve.
+      store.ingestUserDays(id, '2026-11-01', [], [user('2026-11-01', 1, 'ahmed')]);
+
+      const written = store.upsertCapEvents(
+        id,
+        [
+          { ...baseHit, login: 'ahmed' },
+          { ...baseHit, login: 'ghost' },
+        ],
+        '2026-12-06T10:00:00Z'
+      );
+      expect(written).toBe(1);
+      const rows = store.listCapEvents(id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        login: 'ahmed',
+        month: '2026-11',
+        observedCap: 4500,
+        classification: 'capped',
+        hitDay: '2026-11-11',
+      });
+    });
+
+    it('is idempotent — a second upsert replaces the first row', () => {
+      const store = CopilotStore.open(':memory:');
+      const id = store.ensureScope(ORG);
+      store.ingestUserDays(id, '2026-11-01', [], [user('2026-11-01', 1, 'ahmed')]);
+      store.upsertCapEvents(id, [{ ...baseHit, login: 'ahmed' }], '2026-12-06T10:00:00Z');
+      store.upsertCapEvents(
+        id,
+        [{ ...baseHit, login: 'ahmed', finalTotal: 4600, observedCap: 4500 }],
+        '2026-12-06T11:00:00Z'
+      );
+      const rows = store.listCapEvents(id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].finalTotal).toBe(4600);
+      const stamp = store.db.prepare('SELECT detected_at FROM cap_events').get() as {
+        detected_at: string;
+      };
+      expect(stamp.detected_at).toBe('2026-12-06T11:00:00Z');
+    });
+
+    it('filters by fromMonth / toMonth / classification', () => {
+      const store = CopilotStore.open(':memory:');
+      const id = store.ensureScope(ORG);
+      store.ingestUserDays(id, '2026-10-01', [], [user('2026-10-01', 1, 'ahmed')]);
+      store.ingestUserDays(id, '2026-10-01', [], [user('2026-10-01', 2, 'karen')]);
+      store.upsertCapEvents(
+        id,
+        [
+          {
+            ...baseHit,
+            login: 'ahmed',
+            month: '2026-10',
+            classification: 'rationed',
+            hitDay: null,
+          },
+          { ...baseHit, login: 'ahmed', month: '2026-11' },
+          { ...baseHit, login: 'karen', month: '2026-11' },
+        ],
+        '2026-12-06T10:00:00Z'
+      );
+      expect(store.listCapEvents(id)).toHaveLength(3);
+      expect(store.listCapEvents(id, { fromMonth: '2026-11' })).toHaveLength(2);
+      expect(store.listCapEvents(id, { toMonth: '2026-10' })).toHaveLength(1);
+      expect(store.listCapEvents(id, { classification: 'rationed' })).toHaveLength(1);
+    });
+
+    it('returns 0 for an empty hits array without touching the DB', () => {
+      const store = CopilotStore.open(':memory:');
+      const id = store.ensureScope(ORG);
+      expect(store.upsertCapEvents(id, [], '2026-12-06T10:00:00Z')).toBe(0);
+      expect(store.listCapEvents(id)).toEqual([]);
+    });
   });
 });
