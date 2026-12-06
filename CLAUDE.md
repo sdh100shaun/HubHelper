@@ -253,7 +253,7 @@ The PR title is used as the squash-merge commit message, so it must be valid on 
 ### GitHub Actions Workflows
 - All PRs trigger CI validation
 - Commits must pass: lint, build, test, security audit
-- Conventional commits validated automatically
+- Conventional commits validated automatically (`conventional-commits.yml`: PR title and commit subjects)
 - SBOM generated on releases
 
 ### Local Validation

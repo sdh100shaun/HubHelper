@@ -1,0 +1,76 @@
+import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { findInvalid, isConventional } from '../../../scripts/check-conventional-commits.mjs';
+
+const SCRIPT = resolve(import.meta.dirname, '../../../scripts/check-conventional-commits.mjs');
+
+test.describe('conventional commit check', () => {
+  for (const subject of [
+    'feat(webhooks): add core event handler',
+    'fix: handle expired tokens',
+    'build(deps)!: require Node.js 24',
+    'chore(deps-dev): bump the minor-and-patch group with 2 updates',
+    'docs(gh-aw): explain the weekly run',
+    'security: redact webhook URLs',
+  ]) {
+    test(`accepts "${subject}"`, () => {
+      expect(isConventional(subject)).toBe(true);
+    });
+  }
+
+  for (const subject of [
+    'Feat/regression tests',
+    'feature: add a thing',
+    'feat add a thing',
+    'feat:',
+    'feat: ',
+    'FEAT: shouting',
+    'feat(): empty scope',
+    'chore(deps)(deps): double scope',
+    'update readme',
+  ]) {
+    test(`rejects "${subject}"`, () => {
+      expect(isConventional(subject)).toBe(false);
+    });
+  }
+
+  test('skips subjects GitHub generates and blank lines', () => {
+    expect(
+      findInvalid([
+        "Merge branch 'main' into feature",
+        'Merge pull request #1 from owner/branch',
+        'Revert "feat: add a thing"',
+        'Apply suggestion from code review',
+        'Apply suggestions from code review',
+        '',
+        'fix: real change',
+      ])
+    ).toEqual([]);
+  });
+
+  test('only exact GitHub-generated subjects are skipped', () => {
+    expect(
+      findInvalid(['Apply suggestions from code review to the parser', 'Merge stuff'])
+    ).toEqual(['Apply suggestions from code review to the parser', 'Merge stuff']);
+  });
+
+  test('the CLI lists every failing subject and exits 1', () => {
+    const r = spawnSync(process.execPath, [SCRIPT, 'fix: ok', 'Feat/regression tests', 'oops'], {
+      encoding: 'utf-8',
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('Not a conventional commit: Feat/regression tests');
+    expect(r.stderr).toContain('Not a conventional commit: oops');
+    expect(r.stderr).not.toContain('fix: ok');
+  });
+
+  test('the CLI reads subjects from stdin and passes conventional ones', () => {
+    const r = spawnSync(process.execPath, [SCRIPT], {
+      encoding: 'utf-8',
+      input: 'feat: one\nfix(api): two\n',
+    });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('All 2 checked subjects are conventional.');
+  });
+});

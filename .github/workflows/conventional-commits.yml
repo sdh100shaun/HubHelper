@@ -1,0 +1,42 @@
+name: Conventional Commits
+
+on:
+  pull_request:
+    branches: [ main ]
+    # edited: re-check when the title changes.
+    types: [ opened, edited, synchronize, reopened ]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: conventional-commits-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      # The title is passed through the environment, never interpolated into the script.
+      - name: Check pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/check-conventional-commits.mjs "$PR_TITLE"
+
+      - name: Check commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR_NUMBER/commits?per_page=100" \
+            --jq '.[].commit.message | split("\n")[0]' \
+            | node scripts/check-conventional-commits.mjs

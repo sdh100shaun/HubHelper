@@ -68,6 +68,25 @@ Chromium. Blob reports are uploaded from each test job.
 For local commands and guidance on adding regression coverage, see
 [Testing](../../CONTRIBUTING.md#testing).
 
+### 6. Conventional Commits (`conventional-commits.yml`)
+
+Checks that the pull request title and every commit subject follow
+[Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), using the types in `CLAUDE.md`.
+Squash merges use the title as the commit message, so the title matters most. Merge commits, the Revert
+button's default title and committed review suggestions are skipped. The check lives in
+`scripts/check-conventional-commits.mjs`, which you can also run locally:
+
+```bash
+node scripts/check-conventional-commits.mjs "feat(api): add a thing"
+git log --format=%s origin/main..HEAD | node scripts/check-conventional-commits.mjs
+```
+
+**Triggers:**
+- Pull requests targeting `main`: opened, reopened, new commits, and title edits
+
+To block merges that fail it, add **Conventional Commits** as a required status check in the `main`
+branch ruleset.
+
 ## Running HubHelper on a schedule
 
 The old `scheduled-security-scan.yml` example has been removed. HubHelper now ships a
