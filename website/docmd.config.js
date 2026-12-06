@@ -113,6 +113,7 @@ export default {
         { title: 'Bring Your Own Policy', path: '/docs/features/bring-your-own-policy/' },
         { title: 'AI Integration', path: '/docs/features/ai-integration/' },
         { title: 'Copilot Insights', path: '/docs/features/copilot-insights/' },
+        { title: 'Webhook Org Monitoring', path: '/docs/features/webhook-monitoring/' },
         {
           title: 'Policy Standards & Compliance Frameworks',
           path: '/docs/features/policy-standards/',

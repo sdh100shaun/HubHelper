@@ -1,0 +1,24 @@
+{
+  "action": "edited",
+  "rule": {
+    "id": 21796960,
+    "repository_id": 100000001,
+    "name": "release/*",
+    "created_at": "2026-11-02T10:15:00Z",
+    "updated_at": "2026-12-02T14:05:00Z",
+    "required_approving_review_count": 0
+  },
+  "changes": {
+    "required_approving_review_count": { "from": 2 },
+    "admin_enforced": { "from": true }
+  },
+  "repository": {
+    "id": 100000001,
+    "name": "api",
+    "full_name": "example-org/api",
+    "html_url": "https://github.com/example-org/api"
+  },
+  "organization": { "login": "example-org", "id": 200000001 },
+  "sender": { "login": "member-user", "id": 300000002, "type": "User" },
+  "installation": { "id": 400000001 }
+}

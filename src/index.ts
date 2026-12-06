@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Command } from 'commander';
 import { config } from 'dotenv';
@@ -24,6 +25,7 @@ import { GitHubFetcher } from './services/github-fetcher.js';
 import { PolicyAuthorService } from './services/policy-author.js';
 import { RealtimeOrchestrator } from './services/realtime-orchestrator.js';
 import { WatchOrchestrator } from './services/watch-orchestrator.js';
+import { WebhookWatchRunner } from './services/webhook-watch.js';
 import type { AnalysisResult, StreamConfig } from './types/index.js';
 import type { WatchConfig } from './types/watch.js';
 import {
@@ -81,6 +83,71 @@ function resolveCliAuth(
     );
     return null;
   }
+}
+
+/** `watch --mode webhook`: listen on the hosted relay for protection changes. */
+async function runWebhookWatch(
+  options: Record<string, unknown>,
+  authConfig: AuthConfig,
+  consoleReporter: ConsoleReporter
+): Promise<void> {
+  const relayUrl = (options.relayUrl as string | undefined) || process.env.HUBHELPER_RELAY_URL;
+  if (!relayUrl) {
+    consoleReporter.printError(new Error('Webhook mode needs the relay URL'));
+    consoleReporter.printInfo(
+      'Use --relay-url or set HUBHELPER_RELAY_URL (the stack RelayUrl output)'
+    );
+    process.exit(1);
+  }
+
+  const alertOn = options.alertOn as string;
+  if (alertOn !== 'owners' && alertOn !== 'all') {
+    consoleReporter.printError(new Error('--alert-on must be owners or all'));
+    process.exit(1);
+  }
+
+  // --org is optional here: a comma-separated filter rather than a single target.
+  const organisations: string[] = [];
+  const orgInput = (options.org as string | undefined) || process.env.GITHUB_ORG;
+  for (const org of orgInput ? orgInput.split(',') : []) {
+    const validation = validateOrganizationName(org.trim());
+    if (!validation.valid) {
+      consoleReporter.printError(new Error(validation.error!));
+      process.exit(1);
+    }
+    organisations.push(validation.sanitized as string);
+  }
+
+  let notifyConfigPath: string | undefined;
+  if (options.notify) {
+    notifyConfigPath = validateFilePath(options.notify as string, {
+      allowedExtensions: ['.yaml', '.yml'],
+      createDirIfMissing: false,
+    });
+  }
+
+  let complianceProfilePath: string | undefined;
+  if (options.compliance === true || options.compliance === 'branch-protection') {
+    complianceProfilePath = join(BUNDLED_POLICIES_DIR, 'branch-protection.yaml');
+  } else if (typeof options.compliance === 'string') {
+    complianceProfilePath = resolveProfilePath(options.compliance, {
+      bundledDir: BUNDLED_POLICIES_DIR,
+    });
+  }
+
+  const runner = new WebhookWatchRunner({
+    relayUrl,
+    authConfig,
+    organisations,
+    alertOn,
+    notifyConfigPath,
+    complianceProfilePath,
+    verbose: options.verbose === true,
+  });
+  const stop = () => runner.stop();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  await runner.start();
 }
 
 const program = new Command();
@@ -459,6 +526,24 @@ program
   .command('watch')
   .description('Continuously monitor organization for security issues')
   .option('-o, --org <organization>', 'GitHub organization name')
+  .option(
+    '--mode <mode>',
+    'poll: scan on an interval; webhook: react to branch protection and ruleset changes',
+    'poll'
+  )
+  .option(
+    '--relay-url <url>',
+    'Webhook mode: wss:// URL of the hosted relay (or HUBHELPER_RELAY_URL)'
+  )
+  .option(
+    '--notify <file>',
+    'Webhook mode: alert routing YAML; also send alerts to Slack and Teams'
+  )
+  .option('--alert-on <who>', 'Webhook mode: owners or all', 'owners')
+  .option(
+    '--compliance [profile]',
+    'Webhook mode: add a compliance verdict to alerts (default profile: branch-protection)'
+  )
   .option('-t, --token <token>', 'GitHub personal access token')
   .option('-i, --interval <minutes>', 'Check interval in minutes', '60')
   .option(
@@ -478,6 +563,15 @@ program
       // Resolve auth (PAT via --token flag or auto-detect App/PAT from env)
       const watchAuthConfig = resolveCliAuth(options.token, consoleReporter);
       if (!watchAuthConfig) process.exit(1);
+
+      if (options.mode === 'webhook') {
+        await runWebhookWatch(options, watchAuthConfig, consoleReporter);
+        return;
+      }
+      if (options.mode !== 'poll') {
+        consoleReporter.printError(new Error('Mode must be poll or webhook'));
+        process.exit(1);
+      }
 
       // Validate organization
       const orgInput = options.org || process.env.GITHUB_ORG;

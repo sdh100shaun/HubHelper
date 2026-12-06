@@ -1,0 +1,21 @@
+{
+  "action": "edited",
+  "repository_ruleset": {
+    "id": 4242,
+    "name": "Protect default branches",
+    "target": "branch",
+    "source_type": "Organization",
+    "source": "example-org",
+    "enforcement": "evaluate",
+    "created_at": "2026-10-01T08:00:00Z",
+    "updated_at": "2026-12-03T16:45:30Z",
+    "_links": {
+      "self": { "href": "https://api.github.com/orgs/example-org/rulesets/4242" },
+      "html": { "href": "https://github.com/organizations/example-org/settings/rules/4242" }
+    }
+  },
+  "changes": { "enforcement": { "from": "active" } },
+  "organization": { "login": "example-org", "id": 200000001 },
+  "sender": { "login": "owner-user", "id": 300000001, "type": "User" },
+  "installation": { "id": 400000001 }
+}
