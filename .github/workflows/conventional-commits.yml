@@ -1,0 +1,52 @@
+name: Conventional Commits
+
+on:
+  pull_request:
+    branches: [ main ]
+    # edited: re-check when the title changes.
+    types: [ opened, edited, synchronize, reopened ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conventional-commits-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        # Explicit bash adds -o pipefail, so a failing command in a pipe fails the step.
+        shell: bash
+    steps:
+      # Full history, so every commit in the pull request can be listed from git.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+
+      # The title is passed through the environment, never interpolated into the script.
+      - name: Check pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/check-conventional-commits.mjs --title "$PR_TITLE"
+
+      # git log has no page limit, unlike the pull request commits API. A lone commit is
+      # checked like the title: squash merges use its message instead of the title.
+      - name: Check commit messages
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          subjects=$(git log --format=%s "origin/$BASE_REF..$HEAD_SHA")
+          if [ "$(printf '%s\n' "$subjects" | grep -c .)" -eq 1 ]; then
+            node scripts/check-conventional-commits.mjs --title "$subjects"
+          else
+            printf '%s\n' "$subjects" | node scripts/check-conventional-commits.mjs
+          fi

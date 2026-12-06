@@ -178,6 +178,12 @@ Follow conventional commits format:
 - `test: add tests for security analyzer`
 - `chore: update dependencies`
 
+CI checks the pull request title and every commit subject. Check yours before pushing:
+
+```bash
+git log --format=%s origin/main..HEAD | node scripts/check-conventional-commits.mjs
+```
+
 ## Pull Request Process
 
 1. Create a feature branch:
