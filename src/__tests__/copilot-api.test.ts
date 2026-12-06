@@ -147,8 +147,15 @@ describe('copilot api helpers', () => {
   });
 
   it('sends the pinned API version and downloads without the token', async () => {
-    const request = jest.fn(async () => ({ status: 200, data: { ok: true } }));
-    const fetchImpl = jest.fn(async () => ({ ok: true, status: 200, text: async () => 'body' }));
+    const request = jest.fn(async (_route: string, _params?: unknown) => ({
+      status: 200,
+      data: { ok: true },
+    }));
+    const fetchImpl = jest.fn(async (_url: string, _init?: unknown) => ({
+      ok: true,
+      status: 200,
+      text: async () => 'body',
+    }));
     const api = createCopilotApi(
       { request } as unknown as Octokit,
       fetchImpl as unknown as typeof fetch,

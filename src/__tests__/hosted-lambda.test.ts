@@ -71,7 +71,9 @@ function httpEvent() {
 
 describe('hosted Lambda entry points', () => {
   const savedEnv = { ...process.env };
-  const fetchMock = jest.fn(async () => new Response(null, { status: 200 }));
+  const fetchMock = jest.fn(
+    async (_url: unknown, _init?: unknown) => new Response(null, { status: 200 })
+  );
   const originalFetch = globalThis.fetch;
   let stdout: ReturnType<typeof jest.spyOn>;
   let stderr: ReturnType<typeof jest.spyOn>;

@@ -31,7 +31,7 @@ function engineReturning(partial: Partial<PolicyEngineResult>, loadError?: Error
     loadPolicy: jest.fn(async () => {
       if (loadError) throw loadError;
     }),
-    evaluate: jest.fn(async () => ({
+    evaluate: jest.fn(async (..._args: unknown[]) => ({
       issues: [],
       notAssessedControlIds: [],
       statistics: { controlsEvaluated: 1 },
@@ -42,8 +42,11 @@ function engineReturning(partial: Partial<PolicyEngineResult>, loadError?: Error
   return engine as unknown as VerdictEngine & typeof engine;
 }
 
-function service(engine: VerdictEngine, fetchRepository = jest.fn(async () => repository)) {
-  const clientFor = jest.fn(() => ({}) as never);
+function service(
+  engine: VerdictEngine,
+  fetchRepository = jest.fn(async (_client: unknown, _fullName: string) => repository)
+) {
+  const clientFor = jest.fn((_installationId?: number) => ({}) as never);
   return {
     svc: new ComplianceVerdictService({
       clientFor,

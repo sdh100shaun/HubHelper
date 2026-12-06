@@ -9,7 +9,9 @@ import {
 } from './helpers/webhook-fixtures.js';
 
 function lookupWith(roles: Record<string, MembershipRole>) {
-  const getRole = jest.fn(async (_org: string, login: string) => roles[login] ?? null);
+  const getRole = jest.fn(
+    async (_org: string, login: string, _installationId?: number) => roles[login] ?? null
+  );
   return { lookup: new OwnerLookup({ getRole }), getRole };
 }
 
