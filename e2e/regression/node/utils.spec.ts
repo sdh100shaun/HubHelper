@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -74,6 +74,7 @@ test.describe('path-validator', () => {
     try {
       const p = validateFilePath('out/report.json', { allowedDir: dir });
       expect(p).toBe(join(dir, 'out', 'report.json'));
+      expect(existsSync(join(dir, 'out'))).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

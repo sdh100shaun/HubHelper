@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 /**
@@ -9,33 +9,35 @@ import { expect, test } from '@playwright/test';
 const BUILD = resolve(import.meta.dirname, '../../../website/build');
 const BASE = '/HubHelper/';
 
-const pages = [
-  '',
-  'docs/intro',
-  'docs/getting-started',
-  'docs/authentication',
-  'docs/github-app',
-  'docs/security',
-  'docs/api-reference',
-  'docs/contributing',
-  'docs/agentic-workflows',
-  'docs/features/ai-integration',
-  'docs/features/bring-your-own-policy',
-  'docs/features/copilot-insights',
-  'docs/features/policy-standards',
-];
+const CONTENT = resolve(import.meta.dirname, '../../../website/content/docs');
 
-const fileFor = (urlPath: string): string => {
-  const rel = urlPath.replace(/^\//, '').replace(/\/$/, '');
-  const dirIndex = join(BUILD, rel, 'index.html');
-  return existsSync(dirIndex) ? dirIndex : join(BUILD, rel);
+/** Every Markdown page under website/content/docs, so new pages are checked automatically. */
+const docPages = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return docPages(path);
+    if (!entry.name.endsWith('.md')) return [];
+    return [`docs/${relative(CONTENT, path).replace(/\.md$/, '').split('\\').join('/')}`];
+  });
+
+const pages = ['', ...docPages(CONTENT).sort()];
+
+/**
+ * A link resolves only to a directory with an index.html or to a real file: a bare
+ * directory exists in the build but GitHub Pages serves a 404 for it.
+ */
+const isBuiltPath = (urlPath: string): boolean => {
+  const target = join(BUILD, urlPath.replace(/^\//, '').replace(/\/$/, ''));
+  if (existsSync(join(target, 'index.html'))) return true;
+  return existsSync(target) && statSync(target).isFile();
 };
 
 const isBuiltLink = (href: string, page: string): boolean => {
   const pathname = new URL(href, `https://example.test${BASE}${page ? `${page}/` : ''}`).pathname;
-  if (pathname === '/' || pathname === BASE.slice(0, -1)) return true;
+  // `/` would leave the /HubHelper/ project site for the github.io root.
+  if (pathname === BASE.slice(0, -1)) return true;
   if (!pathname.startsWith(BASE)) return false;
-  return existsSync(fileFor(pathname.slice(BASE.length)));
+  return isBuiltPath(pathname.slice(BASE.length));
 };
 
 test('internal links must resolve under the hosted base path', () => {
@@ -44,7 +46,15 @@ test('internal links must resolve under the hosted base path', () => {
   expect(isBuiltLink('/docs/intro/', '')).toBe(false);
   expect(isBuiltLink('/missing/', '')).toBe(false);
   expect(isBuiltLink('/HubHelper/docs/missing/', '')).toBe(false);
-  expect(isBuiltLink('/', '')).toBe(true);
+  expect(isBuiltLink('/', '')).toBe(false);
+  expect(isBuiltLink('/HubHelper/', '')).toBe(true);
+  expect(isBuiltLink('/HubHelper/docs/', '')).toBe(false);
+  expect(isBuiltLink('/HubHelper/sitemap.xml', '')).toBe(true);
+});
+
+test('the page list includes every docs page', () => {
+  expect(pages).toContain('docs/intro');
+  expect(pages).toContain('docs/features/policy-standards');
 });
 
 for (const page of pages) {

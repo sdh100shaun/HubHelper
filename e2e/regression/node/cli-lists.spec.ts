@@ -84,7 +84,8 @@ test.describe('list commands', () => {
     const a = createSandbox();
     const b = createSandbox();
     a.run(['list', 'create', 'only-a']);
-    const r = b.run(['list', 'show']);
+    // Same HOME, different working directory: lists must not follow HOME.
+    const r = b.run(['list', 'show'], { HOME: a.dir });
     a.cleanup();
     b.cleanup();
     expect(r.stdout).toContain('No lists found');
