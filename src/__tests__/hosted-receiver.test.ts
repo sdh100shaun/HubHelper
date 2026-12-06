@@ -23,7 +23,7 @@ function setup(
       { destination: 't', channel: 'teams', ok: false, error: 'HTTP 500' },
     ];
   });
-  const broadcast = jest.fn(async () => ({ sent: 1, removed: 0, failed: 0 }));
+  const broadcast = jest.fn(async (_message: unknown) => ({ sent: 1, removed: 0, failed: 0 }));
   const logger: WebhookLogger = { info: jest.fn(), warn: jest.fn() };
   const record = jest.fn(async (_id: string) => {});
   const receive = createReceiver({

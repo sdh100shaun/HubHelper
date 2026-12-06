@@ -10,10 +10,12 @@ import {
 const user = { login: 'Owner-User', type: 'User' };
 
 function fakeMembership(role: MembershipRole | Error) {
-  const getRole = jest.fn(async (): Promise<MembershipRole> => {
-    if (role instanceof Error) throw role;
-    return role;
-  });
+  const getRole = jest.fn(
+    async (_org: string, _login: string, _installationId?: number): Promise<MembershipRole> => {
+      if (role instanceof Error) throw role;
+      return role;
+    }
+  );
   return { client: { getRole } as MembershipClient, getRole };
 }
 
@@ -110,7 +112,7 @@ describe('OwnerLookup', () => {
 });
 
 describe('OctokitMembershipClient', () => {
-  function clientReturning(impl: () => Promise<unknown>) {
+  function clientReturning(impl: (_params: unknown) => Promise<unknown>) {
     const getMembershipForUser = jest.fn(impl);
     const octokit = { rest: { orgs: { getMembershipForUser } } } as unknown as Octokit;
     const clientFor = jest.fn((_id?: number) => octokit);

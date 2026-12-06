@@ -216,7 +216,9 @@ describe('mergeProtection', () => {
 describe('fetchRepositoryWithProtection', () => {
   function octokit(classic: () => Promise<unknown>) {
     // paginate returns every page's items as one array.
-    const paginate = jest.fn(async () => [{ type: 'deletion', ruleset_id: 9 }]);
+    const paginate = jest.fn(async (_route: string, _params?: unknown) => [
+      { type: 'deletion', ruleset_id: 9 },
+    ]);
     const client = {
       paginate,
       rest: {
