@@ -1,0 +1,138 @@
+name: Regression Tests
+
+on:
+  push:
+    branches: [main, claude/**]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      all_browsers:
+        description: 'Run every browser project, not just chromium'
+        type: boolean
+        default: false
+
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run docs:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            dist
+            website/build
+          retention-days: 1
+
+  node-tests:
+    name: Node regression (shard ${{ matrix.shard }}/4)
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+      - name: Run browser-free regression tests
+        run: npx playwright test --project=regression-node --shard=${{ matrix.shard }}/4
+        env:
+          CI: true
+          PW_BLOB: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-node-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 1
+
+  browser-tests:
+    name: Browser regression (${{ matrix.project }})
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(inputs.all_browsers && '["chromium","firefox","webkit","mobile-chrome","mobile-safari"]' || '["chromium"]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-output
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ matrix.project }}
+      - name: Install browser
+        run: npx playwright install --with-deps ${{ matrix.project == 'mobile-chrome' && 'chromium' || (matrix.project == 'mobile-safari' && 'webkit' || matrix.project) }}
+      - name: Serve docs site
+        run: npm run docs:serve &
+        env:
+          PORT: 3000
+      - name: Wait for docs server
+        run: curl --retry 30 --retry-delay 2 --retry-connrefused --fail --silent --output /dev/null http://localhost:3000/HubHelper/
+      - name: Run browser tests (HTML reports, accessibility)
+        run: npx playwright test --project=${{ matrix.project }}
+        env:
+          CI: true
+          PW_BLOB: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blob-${{ matrix.project }}
+          path: blob-report
+          retention-days: 1
+
+  report:
+    name: Merge reports
+    if: always() && needs.build.result == 'success'
+    needs: [build, node-tests, browser-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: 'npm'
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: all-blob-reports
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter=html ./all-blob-reports
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-regression
+          path: playwright-report
+          retention-days: 7

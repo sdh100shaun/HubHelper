@@ -12,6 +12,8 @@ npm test                 # Full suite (Jest + ts-jest, ESM mode)
 npm run test:watch       # Watch mode
 npm run test:coverage    # Coverage report to coverage/
 npx jest --testPathPattern=security-analyzer   # Run a single test file by name
+npm run test:regression:node  # Browser-free Playwright regression tests
+npm run test:regression       # Node and Chromium Playwright regression tests
 
 # Lint & Format (Biome — not ESLint)
 npm run lint             # Check
@@ -71,6 +73,8 @@ import { GitHubFetcher } from './services/github-fetcher';     // ❌
 - Jest uses `ts-jest/presets/default-esm` with `moduleNameMapper` to strip `.js` extensions at runtime
 - `src/index.ts` is excluded from coverage collection
 - Mock external dependencies (Octokit, fs, chalk) — never hit the network in tests
+- When adding a feature, add or extend Playwright regression tests covering its observable behaviour and relevant failure or edge cases. Keep tests deterministic, independent and parallel-safe; mock external services and avoid secrets or live network access.
+- Put browser-free regression tests in `e2e/regression/node/` and browser UI tests in the relevant `e2e/` suite. Before running the node suite, run `npm run build` and `npm run docs:build`. For browser tests, install the required Playwright browser and serve the built docs with `npm run docs:serve`.
 
 ### Biome (not ESLint)
 - `noExplicitAny` is a **warning** (not error), but avoid `any` in production code

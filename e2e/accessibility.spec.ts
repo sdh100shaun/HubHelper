@@ -93,6 +93,18 @@ test.describe('WCAG AAA Accessibility', () => {
     await expect(buttons.first()).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('each scenario output is reachable by keyboard', async ({ page }) => {
+    await page.goto(`${BASE_URL}/`);
+
+    const buttons = page.locator('[data-scenario]');
+    for (let i = 0; i < 3; i++) {
+      await buttons.nth(i).click();
+      await buttons.last().focus();
+      await page.keyboard.press('Tab');
+      await expect(page.locator(`[data-scenario-panel="${i}"]`)).toBeFocused();
+    }
+  });
+
   test('decorative elements are hidden from assistive technology', async ({ page }) => {
     await page.goto(`${BASE_URL}/`);
     await page.waitForLoadState('networkidle');
