@@ -274,6 +274,23 @@ export class CopilotConsoleReporter {
         `  Seat history: ${profile.seat.history.map((e) => `${e.day} ${e.event} ${e.org}`).join('; ')}`
       );
     }
+    if (profile.capHistory.length > 0) {
+      this.write(chalk.bold('  Monthly cap history'));
+      for (const h of profile.capHistory) {
+        const marker =
+          h.classification === 'capped'
+            ? chalk.yellow('capped')
+            : h.classification === 'month-end-hit'
+              ? 'month-end'
+              : h.classification === 'rationed'
+                ? 'rationed'
+                : 'unconstrained';
+        this.write(
+          `   ${h.month}  ${marker.padEnd(14)}  cap ${h.observedCap.toFixed(0)} (~$${h.observedCapDollars.toFixed(2)}) · total ${h.finalTotal.toFixed(0)}` +
+            (h.hitDay ? ` · hit ${h.hitDay} (${h.daysLeftInMonth}d left)` : '')
+        );
+      }
+    }
     if (profile.dataQuality.flaggedDays.length > 0) {
       this.write(
         chalk.yellow(

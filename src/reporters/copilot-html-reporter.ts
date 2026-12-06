@@ -407,6 +407,22 @@ ${barList('Clients', p.breakdowns.client, 5)}
     ])
   )}<p class="muted">Groups smaller than five people are left out.</p></section>
 <section class="card"><h3>Copilot coding agent</h3><p>${p.agentPrs.requested} PR(s) requested, ${p.agentPrs.merged} merged (${p.agentPrs.mergedWithoutHumanApproval} without human approval), ${p.agentPrs.reviewed} reviewed${p.agentPrs.medianHoursToMerge === null ? '' : `, median ${p.agentPrs.medianHoursToMerge.toFixed(1)} hours to merge`}.</p></section>
+${
+  p.capHistory.length > 0
+    ? `<section class="card"><h3>Monthly cap history</h3>${table(
+        ['month', 'classification', 'cap', '$', 'total', 'hit day', 'days left'],
+        p.capHistory.map((h) => [
+          h.month,
+          h.classification,
+          fmt(h.observedCap, 0),
+          `$${h.observedCapDollars.toFixed(2)}`,
+          fmt(h.finalTotal, 0),
+          h.hitDay ?? '',
+          String(h.daysLeftInMonth),
+        ])
+      )}</section>`
+    : ''
+}
 ${item.narrative ? `<section class="card"><h3>${item.narrative.source === 'ai' ? 'AI summary' : 'Summary'}</h3><p>${e(item.narrative.summary)}</p><ul>${item.narrative.nextSteps.map((s) => `<li>${e(s)}</li>`).join('')}</ul></section>` : ''}
 ${p.dataQuality.flaggedDays.length > 0 ? `<p class="note">⚠ ${p.dataQuality.flaggedDays.length} day(s) may under-report usage because of telemetry or client-version gaps.</p>` : ''}
 ${access ? `<p class="stamp">Individual data viewed by ${e(access.viewer)} at ${e(access.viewedAt)} (reason: ${e(access.reasonCode)}).</p>` : ''}

@@ -10,6 +10,7 @@
 import type { SQLInputValue } from 'node:sqlite';
 import type { CopilotScope, FeatureCategory } from '../../types/copilot.js';
 import { classifyFeature } from '../../types/copilot.js';
+import type { CapHit } from './cap-detector.js';
 import { type DateRange, dayRange, daysBetween } from './dates.js';
 import type {
   BreakdownDimension,
@@ -96,6 +97,8 @@ export interface CopilotUserProfile {
     medianHoursToMerge: number | null;
   };
   peers: PeerComparison[];
+  /** Cap-hit events for this user, ordered by month (ascending). */
+  capHistory: CapHit[];
   dataQuality: { flaggedDays: string[]; suppressedDays: string[] };
 }
 
@@ -218,6 +221,9 @@ export class CopilotUserProfileBuilder {
       },
       agentPrs: this.agentPrs(scopeId, canonicalLogin, range),
       peers: this.peers(totals, usage),
+      capHistory: usage.capHits
+        .filter((h) => h.login.toLowerCase() === canonicalLogin.toLowerCase())
+        .sort((a, b) => a.month.localeCompare(b.month)),
       dataQuality: {
         flaggedDays: daily.filter((d) => d.flags.length > 0).map((d) => d.day),
         suppressedDays: usage.dataQuality.suppressedDays,

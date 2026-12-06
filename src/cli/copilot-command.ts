@@ -21,6 +21,8 @@ import { CopilotConsoleReporter, formatTable } from '../reporters/copilot-consol
 import {
   type AccessStamp,
   anonymiseModel,
+  type CapClassificationFilter,
+  capRows,
   profileRows,
   type Row,
   type SpendView,
@@ -809,6 +811,41 @@ export function buildCopilotCommand(deps: CopilotCliDeps = defaultDeps()): Comma
           )
         );
         ctx.emitRows('Copilot users', rows, format, stamp);
+      })
+    );
+
+  // caps
+  addReasonOptions(addCommonOptions(copilot.command('caps')))
+    .description('Monthly cap-hit events for named individuals (needs --reason)')
+    .option('--month <YYYY-MM>', 'Only this month')
+    .addOption(
+      new Option('--classification <kind>', 'Filter by classification')
+        .choices(['capped', 'month-end-hit', 'rationed', 'all'])
+        .default('capped')
+    )
+    .action(
+      run(async (ctx) => {
+        const opts = ctx.options as CommonOptions & {
+          month?: string;
+          classification: CapClassificationFilter;
+        };
+        if (opts.month !== undefined && !/^\d{4}-\d{2}$/.test(opts.month)) {
+          throw new CliError('--month must look like YYYY-MM');
+        }
+        const format = parseFormat(opts.format, ['console', 'json', 'csv', 'md']);
+        const reason = await ctx.reason();
+        const range = ctx.range();
+        await ctx.ensureSynced(range);
+        const model = ctx.buildModel(range);
+        const rows = capRows(model, { month: opts.month, classification: opts.classification });
+        const stamp = await ctx.recordAccess(
+          reason,
+          subjectsFromLogins(
+            ctx.openStore(),
+            rows.map((r) => String(r.login))
+          )
+        );
+        ctx.emitRows('Copilot monthly cap events', rows, format, stamp);
       })
     );
 

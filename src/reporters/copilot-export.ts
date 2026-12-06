@@ -179,6 +179,40 @@ export function userRows(
   }));
 }
 
+export type CapClassificationFilter = 'capped' | 'month-end-hit' | 'rationed' | 'all';
+
+/** Rows for `copilot caps`. Filters and pseudonymises like other per-user views. */
+export function capRows(
+  model: CopilotUsageModel,
+  options: {
+    month?: string;
+    classification?: CapClassificationFilter;
+    anonymise?: boolean;
+  } = {}
+): Row[] {
+  const classification = options.classification ?? 'capped';
+  let hits = [...model.capHits];
+  if (options.month) hits = hits.filter((h) => h.month === options.month);
+  if (classification !== 'all') hits = hits.filter((h) => h.classification === classification);
+  hits.sort(
+    (a, b) => a.month.localeCompare(b.month) || (a.hitDay ?? '').localeCompare(b.hitDay ?? '')
+  );
+  return hits.map((h) => ({
+    login: options.anonymise ? pseudonym(h.login) : h.login,
+    month: h.month,
+    classification: h.classification,
+    cap: round(h.observedCap, 0),
+    cap_dollars: round(h.observedCapDollars, 2),
+    final_total: round(h.finalTotal, 0),
+    hit_day: h.hitDay ?? '',
+    days_left_in_month: h.daysLeftInMonth,
+    interactions_before: round(h.interactionsBefore, 1),
+    interactions_after: round(h.interactionsAfter, 1),
+    interactions_drop_pct: h.interactionsDropPct === null ? '' : pctCell(h.interactionsDropPct),
+    report_days_after_hit: h.reportDaysAfterHit,
+  }));
+}
+
 /** Flat key/value rows describing a profile, for CSV and Markdown. */
 export function profileRows(profile: CopilotUserProfile): Row[] {
   const t = profile.totals;
