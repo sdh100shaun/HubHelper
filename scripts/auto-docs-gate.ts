@@ -27,9 +27,19 @@ export const SKIP_LABEL = 'docs:skip';
 /** Marker the workflow puts in the subject of every docs commit it pushes. */
 export const COMMIT_MARKER = '[auto-docs]';
 
+/** Prefix of the placeholder values set before the auto-docs App exists. */
+export const PLACEHOLDER_PREFIX = 'PLACEHOLDER';
+
 export interface GateInput {
-  /** `pull_request` activity type, e.g. `opened`, `synchronize`, `labeled`. */
+  /**
+   * `pull_request` activity type (`opened`, `synchronize`, `labeled`…), or
+   * `workflow_dispatch` for a manual run.
+   */
   action: string;
+  /** `open` or `closed`. Only checked for manual runs; PR events are always on open PRs. */
+  state?: string;
+  /** `vars.AUTO_DOCS_APP_CLIENT_ID`: empty or a placeholder means the App isn't set up. */
+  appClientId?: string;
   /** Name of the label that was added, for `labeled` events. */
   addedLabel?: string;
   title: string;
@@ -63,11 +73,29 @@ function sameLogin(a: string, b: string): boolean {
   return normalise(a) === normalise(b);
 }
 
+/** True when the App's client ID is missing or still the placeholder. */
+export function appMissing(clientId: string | undefined): boolean {
+  const value = clientId?.trim() ?? '';
+  return value === '' || value.toUpperCase().startsWith(PLACEHOLDER_PREFIX);
+}
+
 export function decide(input: GateInput): GateDecision {
   const labels = input.labels.map((label) => label.toLowerCase());
 
+  // Without the App, safe outputs can't push or comment: skip before paying for inference.
+  if (appMissing(input.appClientId)) {
+    return { run: false, reason: 'auto-docs GitHub App is not configured yet' };
+  }
   if (input.headRepo.toLowerCase() !== input.baseRepo.toLowerCase()) {
     return { run: false, reason: 'pull request is from a fork' };
+  }
+  // A manual run is an explicit request: it runs on any type, on drafts and
+  // despite docs:skip, but only on an open pull request in this repository.
+  if (input.action === 'workflow_dispatch') {
+    if (input.state !== 'open') {
+      return { run: false, reason: 'pull request is not open' };
+    }
+    return { run: true, reason: 'manual run' };
   }
   if (input.draft) {
     return { run: false, reason: 'pull request is a draft' };

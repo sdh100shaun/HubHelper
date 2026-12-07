@@ -94,6 +94,11 @@ describe('buildContext', () => {
   it('reports untouched docs', () => {
     expect(buildContext(['src/index.ts'], MAP).docsTouched).toBe(false);
   });
+
+  it('records the pull request number when given', () => {
+    expect(buildContext([], MAP, 42).pullRequestNumber).toBe(42);
+    expect(buildContext([], MAP)).not.toHaveProperty('pullRequestNumber');
+  });
 });
 
 const ROOT_HELP = `Usage: hubhelper [options] [command]

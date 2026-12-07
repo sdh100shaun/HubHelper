@@ -1,4 +1,5 @@
 import {
+  appMissing,
   conventionalType,
   decide,
   type GateInput,
@@ -16,6 +17,7 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
     actor: 'developer',
     botLogin: 'hubhelper-docs[bot]',
     headCommitMessage: 'feat(stream): add realtime activity stream',
+    appClientId: 'Iv23liExample',
     ...overrides,
   };
 }
@@ -122,6 +124,60 @@ describe('decide', () => {
   it('skips when some other label is added', () => {
     const decision = decide(input({ action: 'labeled', addedLabel: 'security' }));
     expect(decision).toEqual({ run: false, reason: 'label added is not docs:generate' });
+  });
+});
+
+describe('appMissing', () => {
+  it.each([undefined, '', '  ', 'PLACEHOLDER', 'placeholder-client-id'])(
+    'treats %p as not configured',
+    (value) => {
+      expect(appMissing(value)).toBe(true);
+    }
+  );
+
+  it('accepts a real client ID', () => {
+    expect(appMissing('Iv23liExample')).toBe(false);
+  });
+});
+
+describe('decide when the App is not configured', () => {
+  it('skips every event, before any other check', () => {
+    const expected = { run: false, reason: 'auto-docs GitHub App is not configured yet' };
+    expect(decide(input({ appClientId: 'PLACEHOLDER_CLIENT_ID' }))).toEqual(expected);
+    expect(decide(input({ appClientId: undefined, action: 'workflow_dispatch' }))).toEqual(
+      expected
+    );
+  });
+});
+
+describe('decide for manual runs', () => {
+  const manual = (overrides: Partial<GateInput> = {}) =>
+    input({ action: 'workflow_dispatch', state: 'open', ...overrides });
+
+  it('runs on an open pull request of any type', () => {
+    expect(decide(manual({ title: 'chore: tidy' }))).toEqual({ run: true, reason: 'manual run' });
+  });
+
+  it('runs on drafts, after an auto-docs commit and despite docs:skip', () => {
+    const decision = decide(
+      manual({
+        draft: true,
+        labels: ['docs:skip'],
+        headCommitMessage: 'docs(auto): x [auto-docs]',
+      })
+    );
+    expect(decision.run).toBe(true);
+  });
+
+  it('skips closed pull requests', () => {
+    expect(decide(manual({ state: 'closed' }))).toEqual({
+      run: false,
+      reason: 'pull request is not open',
+    });
+  });
+
+  it('still skips forks', () => {
+    expect(decide(manual({ headRepo: 'someone/repo' })).reason).toBe('pull request is from a fork');
   });
 });
 

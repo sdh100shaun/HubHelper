@@ -13,6 +13,11 @@ on:
       - 'config/**'
       - '!src/__tests__/**'
       - '!src/__mocks__/**'
+  # Manual run for one pull request. gh-aw adds its reserved `aw_context` input to this
+  # trigger; that input is how gh-aw checks out a PR on a manual run. Fill it in as
+  #   {"item_type":"pull_request","item_number":123}
+  # or run: gh workflow run auto-docs.lock.yml -f aw_context='{"item_type":"pull_request","item_number":123}'
+  workflow_dispatch:
   # Fork pull requests are blocked by gh-aw's default (no `forks:` entry): safe outputs
   # cannot push to a fork, and fork code must not reach the engine's credentials.
 
@@ -43,26 +48,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_NAME: ${{ github.event_name }}
           EVENT_PATH: ${{ github.event_path }}
           ACTOR: ${{ github.actor }}
           APP_SLUG: ${{ vars.AUTO_DOCS_APP_SLUG }}
+          APP_CLIENT_ID: ${{ vars.AUTO_DOCS_APP_CLIENT_ID }}
         run: |
           set -euo pipefail
-          message=$(gh api "repos/$REPO/commits/$HEAD_SHA" --jq .commit.message)
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            # Manual run: the pull request comes from gh-aw's aw_context input.
+            number=$(jq -r '(.inputs.aw_context // "") as $c
+              | if $c == "" then "" else ($c | fromjson
+                | if .item_type == "pull_request" then (.item_number | tostring) else "" end) end' \
+              "$EVENT_PATH")
+            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Set aw_context to {\"item_type\":\"pull_request\",\"item_number\":<number>}"
+              exit 1
+            fi
+            gh api "repos/$REPO/pulls/$number" > pr.json
+            action=workflow_dispatch
+          else
+            jq .pull_request "$EVENT_PATH" > pr.json
+            action=$(jq -r .action "$EVENT_PATH")
+          fi
+          head_sha=$(jq -r .head.sha pr.json)
+          message=$(gh api "repos/$REPO/commits/$head_sha" --jq .commit.message)
           bot=""
           if [ -n "$APP_SLUG" ]; then bot="${APP_SLUG}[bot]"; fi
           jq -n \
-            --slurpfile event "$EVENT_PATH" \
-            --arg message "$message" --arg actor "$ACTOR" --arg bot "$bot" \
-            '$event[0] as $e | {
-              action: $e.action,
-              addedLabel: ($e.label.name // null),
-              title: $e.pull_request.title,
-              draft: $e.pull_request.draft,
-              labels: [$e.pull_request.labels[].name],
-              headRepo: $e.pull_request.head.repo.full_name,
-              baseRepo: $e.pull_request.base.repo.full_name,
+            --slurpfile pr pr.json --slurpfile event "$EVENT_PATH" \
+            --arg action "$action" --arg message "$message" --arg actor "$ACTOR" \
+            --arg bot "$bot" --arg client "$APP_CLIENT_ID" \
+            '$pr[0] as $p | {
+              action: $action,
+              addedLabel: ($event[0].label.name // null),
+              state: $p.state,
+              appClientId: $client,
+              title: $p.title,
+              draft: $p.draft,
+              labels: [$p.labels[].name],
+              headRepo: ($p.head.repo.full_name // ""),
+              baseRepo: $p.base.repo.full_name,
               actor: $actor,
               botLogin: (if $bot == "" then null else $bot end),
               headCommitMessage: $message
@@ -72,7 +98,9 @@ jobs:
 if: needs.docs_gate.outputs.should-run == 'true'
 
 concurrency:
-  group: auto-docs-${{ github.event.pull_request.number }}
+  group: >-
+    auto-docs-${{ github.event.pull_request.number ||
+    fromJSON(github.event.inputs.aw_context || '{}').item_number || github.run_id }}
   cancel-in-progress: true
 
 # The agent job is read-only. Its only writes are the safe outputs below.
@@ -129,9 +157,17 @@ steps:
     run: npm run build
   - name: Gather context for the agent
     env:
+      # Empty on manual runs: then the PR head is what gh-aw checked out, and the base is
+      # where it branched from main.
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-    run: node scripts/auto-docs-context.ts "$BASE_SHA" "$HEAD_SHA" /tmp/gh-aw/agent/auto-docs
+      PR_NUMBER: >-
+        ${{ github.event.pull_request.number ||
+        fromJSON(github.event.inputs.aw_context || '{}').item_number }}
+    run: |
+      head="${HEAD_SHA:-$(git rev-parse HEAD)}"
+      base="${BASE_SHA:-$(git merge-base origin/main "$head")}"
+      node scripts/auto-docs-context.ts "$base" "$head" /tmp/gh-aw/agent/auto-docs "$PR_NUMBER"
 
 safe-outputs:
   # Writes go through the dedicated auto-docs GitHub App, not GITHUB_TOKEN, so its
@@ -160,9 +196,9 @@ safe-outputs:
 
 # Auto-docs: document this pull request
 
-You keep HubHelper's user documentation in step with the code. Pull request
-#${{ github.event.pull_request.number }} in ${{ github.repository }} is a feature or a fix
-(or was labelled `docs:generate`). Draft or update the documentation it needs, commit it, and
+You keep HubHelper's user documentation in step with the code. The pull request you are
+working on in ${{ github.repository }} is a feature or a fix, was labelled `docs:generate`, or
+was run by hand; its number is `pullRequestNumber` in `context.json` below. Draft or update the documentation it needs, commit it, and
 post one short comment saying what you did. If it needs no documentation, change nothing and
 still post the comment.
 
@@ -174,7 +210,8 @@ your comment.
 
 Read these first:
 
-- `/tmp/gh-aw/agent/auto-docs/context.json`: changed files by kind, `candidateDocs` (site
+- `/tmp/gh-aw/agent/auto-docs/context.json`: `pullRequestNumber`, changed files by kind,
+  `candidateDocs` (site
   paths of the pages most likely to describe this change; `/docs/x/` is
   `website/content/docs/x.md`), and `docsTouched` (the author already edited docs).
 - `/tmp/gh-aw/agent/auto-docs/diff.patch`: the pull request's diff.
@@ -196,7 +233,8 @@ The conventional-commit type in the title tells you what kind of change this is.
 - **`fix`**: correct pages that describe the old, wrong behaviour; update changed defaults,
   flags, output or error messages; add a troubleshooting entry when the fix changes what users
   see or must do. A fix never gets a new page.
-- **Other types** (only with `docs:generate`): update whatever user-visible behaviour changed.
+- **Other types** (with `docs:generate`, or a manual run): update whatever user-visible behaviour
+  changed.
 - **No change needed** when nothing users see or do has changed (an internal refactor, or a fix
   to behaviour the docs never described). Edit nothing.
 

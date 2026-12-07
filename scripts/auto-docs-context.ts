@@ -2,10 +2,11 @@
  * Gathers the facts the auto-docs agent works from (.github/workflows/auto-docs.md).
  *
  * Usage (Node 24 runs TypeScript directly; run after `npm run build`):
- *   node scripts/auto-docs-context.ts <base-sha> <head-sha> <out-dir>
+ *   node scripts/auto-docs-context.ts <base-sha> <head-sha> <out-dir> [pr-number]
  *
  * Writes to <out-dir>:
- *   context.json    changed files by kind, candidate doc pages, whether docs were touched
+ *   context.json    PR number, changed files by kind, candidate doc pages, whether docs
+ *                   were touched
  *   diff.patch      the pull request's diff, without lockfiles and generated files
  *   cli-help.txt    `--help` for every CLI command, from the built head
  *
@@ -31,6 +32,7 @@ export interface ChangedFile {
 }
 
 export interface AutoDocsContext {
+  pullRequestNumber?: number;
   changedFiles: ChangedFile[];
   candidateDocs: string[];
   docsTouched: boolean;
@@ -73,10 +75,15 @@ export function candidateDocs(files: string[], map: DocsMapEntry[]): string[] {
   return [...pages];
 }
 
-export function buildContext(files: string[], map: DocsMapEntry[]): AutoDocsContext {
+export function buildContext(
+  files: string[],
+  map: DocsMapEntry[],
+  pullRequestNumber?: number
+): AutoDocsContext {
   const changedFiles = files.map((file) => ({ path: file, kind: classify(file) }));
   const relevant = changedFiles.filter((f) => f.kind !== 'test').map((f) => f.path);
   return {
+    ...(pullRequestNumber ? { pullRequestNumber } : {}),
     changedFiles,
     candidateDocs: candidateDocs(relevant, map),
     docsTouched: changedFiles.some((f) => f.kind === 'docs'),
@@ -123,10 +130,13 @@ function git(args: string[]): string {
 }
 
 function main(argv: string[]): void {
-  const [base, head, outDir] = argv;
+  const [base, head, outDir, prArg] = argv;
   if (!base || !head || !outDir) {
-    throw new Error('usage: node scripts/auto-docs-context.ts <base-sha> <head-sha> <out-dir>');
+    throw new Error(
+      'usage: node scripts/auto-docs-context.ts <base-sha> <head-sha> <out-dir> [pr-number]'
+    );
   }
+  const pullRequestNumber = prArg ? Number.parseInt(prArg, 10) : undefined;
   mkdirSync(outDir, { recursive: true });
 
   const range = `${base}...${head}`;
@@ -135,7 +145,7 @@ function main(argv: string[]): void {
 
   writeFileSync(
     path.join(outDir, 'context.json'),
-    `${JSON.stringify(buildContext(files, map), null, 2)}\n`
+    `${JSON.stringify(buildContext(files, map, pullRequestNumber), null, 2)}\n`
   );
   writeFileSync(path.join(outDir, 'diff.patch'), git(['diff', range, '--', '.', ...DIFF_EXCLUDES]));
   writeFileSync(path.join(outDir, 'cli-help.txt'), collectCliHelp());

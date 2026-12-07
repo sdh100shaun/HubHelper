@@ -59,15 +59,27 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
     paths: ['src/**', 'policies/**', 'infra/**', 'config/**', '!src/__tests__/**', '!src/__mocks__/**']
+  workflow_dispatch:
 ```
 
-There is no `workflow_dispatch`: `push-to-pull-request-branch` with `target: triggering` needs a pull request
-event, and letting the agent pick any PR (`target: "*"`) would widen what it can push to. Adding the
-`docs:generate` label is the way to run it on demand.
+**Manual runs.** gh-aw adds its reserved `aw_context` input to `workflow_dispatch`, and that input is how gh-aw
+checks out a pull request's head on a manual run and resolves `target: triggering` for the safe outputs. So a
+manual run names the pull request there:
 
-The `docs_gate` job (`scripts/auto-docs-gate.ts`, fed from the event payload and the head commit) skips the
+```bash
+gh workflow run auto-docs.lock.yml -f aw_context='{"item_type":"pull_request","item_number":123}'
+```
+
+(or paste the same JSON into the *Agent caller context* box in the Actions tab). A manual run is an explicit
+request, so it runs on any type, on drafts, after an auto-docs commit and despite `docs:skip`, but only on an
+open pull request from this repository. gh-aw's checkout also requires the person running it to have write
+access. Adding the `docs:generate` label is the other way to run it on demand.
+
+The `docs_gate` job (`scripts/auto-docs-gate.ts`, fed from the pull request and its head commit) skips the
 agent unless **all** of these hold. A skipped run shows as *skipped*, not failed.
 
+0. **The App is configured.** While `AUTO_DOCS_APP_CLIENT_ID` is empty or still a `PLACEHOLDER` value, every
+   run is skipped, so nothing is spent on inference that couldn't be pushed.
 1. **It is not from a fork.** Safe outputs cannot push to a fork's branch, and fork PRs must not reach the
    engine's secrets. gh-aw also blocks forks by default (the compiled job condition checks the head repository).
 2. **It is not a draft.** Drafts wait until `ready_for_review`.
@@ -228,7 +240,7 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
 
 1. Create a GitHub App (Settings → Developer settings → GitHub Apps), with no webhook, and the permissions above.
 2. Install it on this repository only.
-3. Generate a private key, then:
+3. Generate a private key, then replace the placeholders:
 
    ```bash
    gh variable set AUTO_DOCS_APP_CLIENT_ID --body "<client-id>"
@@ -236,10 +248,12 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
    gh secret set AUTO_DOCS_APP_PRIVATE_KEY < <path-to-private-key.pem>
    ```
 
-4. Create the `docs:generate` and `docs:skip` labels.
+4. The `docs:generate` and `docs:skip` labels exist (the placeholder script below creates them).
 5. Make sure Copilot is enabled for the organisation, so `copilot-requests: write` can bill inference to it.
 
-Until the App is configured, a run that reaches the safe outputs fails at token minting; nothing is pushed.
+**Placeholders.** `scripts/auto-docs-placeholders.sh` creates the two variables and the secret with
+`PLACEHOLDER` values (never overwriting existing ones) and the two labels, so the names exist before the App
+does. While the client ID is a placeholder, the gate skips every run.
 
 
 
@@ -265,7 +279,7 @@ Until the App is configured, a run that reaches the safe outputs fails at token 
 - Unit tests for the gate, context and guard scripts (`src/__tests__/auto-docs-*.test.ts`), including a check
   that every page in `docs-map.yml` exists and that the guard's list matches the workflow's `allowed-files`.
 - `gh aw compile --strict --no-emit` for `.github/workflows/*.md` in `gh-aw-validate.yml`.
-- After the App is set up: label a few past `feat` PRs (for example the realtime stream and webhook monitoring
+- After the App is set up: run it by hand on a test PR, then label a few past `feat` PRs (for example the realtime stream and webhook monitoring
   PRs, reopened as test branches) with `docs:generate` and compare the output with the docs written by hand.
 - The same with past `fix` PRs, including at least one that needed no docs change, to check the "no changes
   needed" comment and that the agent doesn't invent docs for internal fixes.
