@@ -1,5 +1,4 @@
 import {
-  appMissing,
   conventionalType,
   decide,
   type GateInput,
@@ -15,9 +14,8 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
     headRepo: 'owner/repo',
     baseRepo: 'owner/repo',
     actor: 'developer',
-    botLogin: 'hubhelper-docs[bot]',
+    botLogin: 'github-actions[bot]',
     headCommitMessage: 'feat(stream): add realtime activity stream',
-    appClientId: 'Iv23liExample',
     ...overrides,
   };
 }
@@ -87,13 +85,13 @@ describe('decide', () => {
     expect(decision).toEqual({ run: false, reason: 'pull request has the docs:skip label' });
   });
 
-  it('skips events caused by the auto-docs App', () => {
-    expect(decide(input({ actor: 'hubhelper-docs[bot]' })).run).toBe(false);
-    expect(decide(input({ actor: 'HubHelper-Docs' })).run).toBe(false);
+  it('skips events caused by the auto-docs bot', () => {
+    expect(decide(input({ actor: 'github-actions[bot]' })).run).toBe(false);
+    expect(decide(input({ actor: 'GitHub-Actions' })).run).toBe(false);
   });
 
   it('ignores the actor check when no bot login is configured', () => {
-    expect(decide(input({ actor: 'hubhelper-docs[bot]', botLogin: undefined })).run).toBe(true);
+    expect(decide(input({ actor: 'github-actions[bot]', botLogin: undefined })).run).toBe(true);
   });
 
   it('skips when the head commit was pushed by auto-docs', () => {
@@ -124,29 +122,6 @@ describe('decide', () => {
   it('skips when some other label is added', () => {
     const decision = decide(input({ action: 'labeled', addedLabel: 'security' }));
     expect(decision).toEqual({ run: false, reason: 'label added is not docs:generate' });
-  });
-});
-
-describe('appMissing', () => {
-  it.each([undefined, '', '  ', 'PLACEHOLDER', 'placeholder-client-id'])(
-    'treats %p as not configured',
-    (value) => {
-      expect(appMissing(value)).toBe(true);
-    }
-  );
-
-  it('accepts a real client ID', () => {
-    expect(appMissing('Iv23liExample')).toBe(false);
-  });
-});
-
-describe('decide when the App is not configured', () => {
-  it('skips every event, before any other check', () => {
-    const expected = { run: false, reason: 'auto-docs GitHub App is not configured yet' };
-    expect(decide(input({ appClientId: 'PLACEHOLDER_CLIENT_ID' }))).toEqual(expected);
-    expect(decide(input({ appClientId: undefined, action: 'workflow_dispatch' }))).toEqual(
-      expected
-    );
   });
 });
 

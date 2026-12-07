@@ -315,6 +315,8 @@ documentation changes were needed.
 
 ::: callout tip "Pull the docs commit before pushing again"
 The bot commits to your branch. Run `git pull` before your next push, or your push will be rejected.
+CI doesn't run on the bot's commit by itself: it runs again on your next push. If the docs commit is the last
+one, push again (for example with your review changes) or close and reopen the pull request before merging.
 :::
 
 **Getting Merged**:

@@ -70,11 +70,9 @@ gh workflow run auto-docs.lock.yml -f branch=<branch>
 
 - `scripts/auto-docs-gate.ts` decides whether the agent runs; `scripts/auto-docs-context.ts` gathers the
   changed files, the candidate pages from `.github/docs-map.yml`, the diff and `--help` for every command.
-- Pushes and comments go through a dedicated GitHub App, so CI runs on the docs commit. Configure
-  `AUTO_DOCS_APP_CLIENT_ID` and `AUTO_DOCS_APP_SLUG` (repository variables) and `AUTO_DOCS_APP_PRIVATE_KEY`
-  (a secret of the `auto-docs` environment, so only the safe-output jobs can read it). The App needs Contents
-  and Pull requests write, on this repository only. `scripts/auto-docs-placeholders.sh` creates them with
-  placeholder values, plus the environment and the two labels; runs are skipped until the client ID is real.
+- Pushes and comments use the run's own `GITHUB_TOKEN`: no App or stored key. GitHub doesn't start workflows
+  for those pushes, so CI runs on the docs commit only after the author's next push, or a close and reopen.
+  Needs the `docs:generate` and `docs:skip` labels.
 - `auto-docs-guard.yml` checks, independently, that every `[auto-docs]` commit only changes
   `website/content/docs/**`, `website/docmd.config.js` or `README.md`.
 

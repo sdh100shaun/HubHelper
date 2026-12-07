@@ -1,6 +1,6 @@
 # Plan: Auto-generate documentation for features and fixes on pull requests
 
-Status: Built, awaiting GitHub App set-up · Owner: TBC · Related: [`AGENTIC_WORKFLOW_PLAN.md`](./AGENTIC_WORKFLOW_PLAN.md)
+Status: Built, awaiting first run · Owner: TBC · Related: [`AGENTIC_WORKFLOW_PLAN.md`](./AGENTIC_WORKFLOW_PLAN.md)
 
 Key names below follow gh-aw `v1.4.0` (the version `gh-aw-validate.yml` pins) and were checked by compiling
 the workflow with `gh aw compile --strict`.
@@ -31,7 +31,7 @@ pull_request ──▶ docs_gate (custom job)          ──▶ agent job      
                  • docs:skip / docs:generate?        • npm ci, build, context script        (docs files only)
                  • draft?                            agent (sandbox, read-only):         • add-comment (1, replaces
                                                      • reads context, edits docs            the previous one)
-                                                     • docs:validate + docs:build        • as the auto-docs App
+                                                     • docs:validate + docs:build        • with GITHUB_TOKEN    
 ```
 
 ## Files
@@ -83,13 +83,11 @@ repository and have an open pull request, and only writers can start the run.
 The `docs_gate` job (`scripts/auto-docs-gate.ts`, fed from the pull request and its head commit) skips the
 agent unless **all** of these hold. A skipped run shows as *skipped*, not failed.
 
-0. **The App is configured.** While `AUTO_DOCS_APP_CLIENT_ID` is empty or still a `PLACEHOLDER` value, every
-   run is skipped, so nothing is spent on inference that couldn't be pushed.
 1. **It is not from a fork.** Safe outputs cannot push to a fork's branch, and fork PRs must not reach the
    engine's secrets. gh-aw also blocks forks by default (the compiled job condition checks the head repository).
 2. **It is not a draft.** Drafts wait until `ready_for_review`.
 3. **It is not opted out.** No `docs:skip` label (this wins over `docs:generate`).
-4. **The event wasn't caused by the auto-docs App** (`vars.AUTO_DOCS_APP_SLUG` + `[bot]`).
+4. **The event wasn't caused by the bot** (`github-actions[bot]`).
 5. For `labeled` events: **the label added is `docs:generate`**. Any other label is ignored, so labelling a PR
    doesn't start a paid run. A `docs:generate` label runs it even straight after an auto-docs commit.
 6. Otherwise: **the head commit isn't the bot's own** (no `[auto-docs]` in its subject), and the PR title is a
@@ -215,100 +213,49 @@ The comment is replaced on each run, so a PR carries one current comment, not a 
 
 ## Loop prevention and CI
 
-- Commits pushed with the default `GITHUB_TOKEN` **don't trigger other workflows**, so CI wouldn't run on the
-  docs commit and branch protection could block merging. The safe-outputs job pushes and comments with the
-  **auto-docs GitHub App** (see *GitHub App*), so CI and the docs build checks run on the docs commit too.
-- That push re-triggers `auto-docs` itself (`synchronize`). The gate skips events caused by the App and head
-  commits with `[auto-docs]` in the subject, so it stops there. `concurrency` per PR with
-  `cancel-in-progress: true` stops overlapping runs on rapid pushes.
+- The safe-outputs job pushes and comments with the run's own **`GITHUB_TOKEN`**. There is no GitHub App,
+  private key or other stored credential, and gh-aw's extra empty commit is turned off
+  (`github-token-for-extra-empty-commit: none`), since it needs a PAT or an App.
+- GitHub doesn't start workflows for pushes made with `GITHUB_TOKEN`, so **CI doesn't run on the docs commit**.
+  It runs again on the author's next push, or when someone closes and reopens the pull request. If `main`
+  requires status checks, the pull request waits for one of those before it can merge. Make
+  `auto-docs-guard.yml` a required check: it checks every `[auto-docs]` commit in the pull request whenever it
+  runs.
+- For the same reason the docs commit can't re-trigger `auto-docs`. The gate also skips events caused by
+  `github-actions[bot]` and head commits with `[auto-docs]` in the subject, as a backstop. `concurrency` per PR
+  with `cancel-in-progress: true` stops overlapping runs on rapid pushes.
 - `fallback-as-pull-request: false`: if the author pushes while the agent is working, the push fails rather than
   opening a second PR; the author's next push runs it again.
 - The commit subject passes `conventional-commits.yml`: `docs(auto): <what was documented> [auto-docs]`.
+- Commits made through GitHub's API with `GITHUB_TOKEN` are signed, so branches that require signed commits
+  accept them.
 
-## GitHub App
+### Why not a GitHub App
 
-The safe-outputs job authenticates as a **dedicated GitHub App** (working name *HubHelper Docs Bot*), not with
-`GITHUB_TOKEN`, so its commits trigger CI and are clearly attributed to the bot in the PR history.
+An App token would make CI run on the docs commit, but it needs a long-lived private key stored in Actions.
+Anyone with write access can read such a secret through a workflow edited in their own pull request, and
+environment branch rules can't prevent that for `pull_request` runs. We chose `GITHUB_TOKEN`: nothing long-lived
+to leak or rotate, at the cost of CI waiting for the next push. If that changes, the options are a GitHub App
+(private key in an environment secret read only by the safe-output jobs, least privilege, rotated) or a keyless
+token broker such as Chainguard's Octo-STS (OIDC, no stored key).
 
-- **Not the existing HubHelper App.** Our own guidance (`/docs/github-app/`, *Minimum Permissions*) says not to
-  grant that App `Contents: Write`, because its key reads the whole organisation. A separate App keeps the
-  write key small.
-- **Permissions:** Contents: Read and write; Pull requests: Read and write; Metadata: Read. Nothing else: in
-  particular no Workflows (so it can never change `.github/workflows/`), Administration, Secrets or
-  Environments permission.
-- **No bypass:** never add the App to a ruleset's or branch protection's bypass list.
-- **Installation:** this repository only.
-- **Repository variables:** `AUTO_DOCS_APP_CLIENT_ID` (the App's client ID) and `AUTO_DOCS_APP_SLUG` (its URL
-  name; the gate uses `<slug>[bot]` to ignore the App's own pushes).
-- **Environment secret:** `AUTO_DOCS_APP_PRIVATE_KEY`, in an `auto-docs` environment (see *Protecting the private
-  key*). Only the `safe_outputs` and `conclusion` jobs name that environment, so only they can read it.
-- **Signed commits:** gh-aw replays the agent's commits through GitHub's signed-commit API by default, so
-  branches that require signed commits accept them.
+Don't set gh-aw's `GH_AW_GITHUB_TOKEN` or `GH_AW_CI_TRIGGER_TOKEN` secrets for this repository: gh-aw would use
+them in place of `GITHUB_TOKEN`.
 
 ### Setting it up
 
-1. Create a GitHub App (Settings → Developer settings → GitHub Apps), with no webhook, and the permissions above.
-2. Install it on this repository only.
-3. Generate a private key, then replace the placeholders:
-
-   ```bash
-   gh variable set AUTO_DOCS_APP_CLIENT_ID --body "<client-id>"
-   gh variable set AUTO_DOCS_APP_SLUG --body "<app-slug>"
-   gh secret set AUTO_DOCS_APP_PRIVATE_KEY --env auto-docs < <path-to-private-key.pem>
-   ```
-
-   Then delete the downloaded `.pem` file: GitHub keeps no copy you need, and you can generate a new key at any
-   time.
-4. The `docs:generate` and `docs:skip` labels exist (the placeholder script below creates them).
-5. Make sure Copilot is enabled for the organisation, so `copilot-requests: write` can bill inference to it.
-
-**Placeholders.** `scripts/auto-docs-placeholders.sh` creates the `auto-docs` environment, the two variables
-and the environment secret with `PLACEHOLDER` values (never overwriting existing ones), and the two labels, so
-the names exist before the App does. While the client ID is a placeholder, the gate skips every run.
-
-### Protecting the private key
-
-A GitHub App with its private key in Actions is GitHub's recommended way for a workflow to act as a bot. It is
-better than a personal access token (not tied to a person, finer permissions) and the key itself never reaches
-GitHub's API: each run mints an installation token that lasts at most an hour, scoped to this repository and to
-what the safe outputs need, and gh-aw revokes it when the job ends. The key is still a long-lived credential,
-so:
-
-- **Environment secret, not repository secret.** Repository secrets are readable by every job of every
-  workflow in the repository, including third-party actions in CI. An environment secret is only given to jobs
-  that name the environment. Here that is `safe_outputs` and `conclusion`; the gate, the agent job (which runs
-  `npm ci` and builds the PR's code) and every other workflow never receive it.
-- **Least privilege bounds the damage.** The App can do no more than someone with write access already can:
-  push to branches and comment on pull requests in this one repository. It cannot change workflows, settings or
-  secrets, and it isn't a bypass actor, so branch protection still applies to it.
-- **Rotate.** Generate a new key, update the secret, then delete the old key in the App's settings (an App can
-  hold more than one key, so there is no gap). Do this on a schedule (for example every 90 days), and at once if
-  someone with write access leaves or a leak is suspected.
-- **Don't keep copies.** Set the secret straight from the downloaded file and delete the file.
-
-**What this does not stop.** `pull_request` runs use the workflow files from the PR's branch, so anyone with write
-access could edit the workflow in their own PR to name the environment and print the key. Environment branch
-rules don't help here: `pull_request` runs are matched as `refs/pull/<n>/merge`, so the rule this workflow needs
-would admit any PR. Requiring reviewers on the environment would stop it, but then every run waits for a
-person. Because the App's permissions don't go beyond what a writer already has, the practical risk is a writer
-keeping bot access after their own access is removed, which rotation covers. If that is not acceptable, the
-options are:
-
-1. **Keyless tokens.** Exchange the job's GitHub OIDC token for a short-lived installation token through a token
-   broker (for example Chainguard's Octo-STS, hosted or self-run), with a trust policy that only accepts this
-   workflow on this repository. No private key is stored at all. This needs a custom token step instead of
-   gh-aw's `github-app:` block.
-2. **`GITHUB_TOKEN` only.** No extra credential, but CI doesn't run on the docs commit until the author pushes
-   again.
-
-
+1. Create the `docs:generate` and `docs:skip` labels.
+2. Make sure Copilot is enabled for the organisation, so `copilot-requests: write` can bill inference to it.
+3. Under *Settings → Actions → General → Workflow permissions*, nothing changes: the workflow declares the
+   permissions each job needs (`contents`, `issues` and `pull-requests: write` only in the safe-output job).
+   An organisation policy that caps workflow permissions at read-only would block the push.
+4. Optionally make `auto-docs-guard.yml` a required status check on `main`.
 
 ## Security
 
 - Agent is read-only; only the safe-outputs job writes, and only to the triggering PR's branch.
 - No forks: their code and PR text never reach the engine or its credentials.
-- The App's private key is an `auto-docs` environment secret, read only by the safe-output jobs (see
-  *Protecting the private key*).
+- No stored credential: writes use the run's short-lived `GITHUB_TOKEN`, which expires when the job ends.
 - PR title, body and diff are untrusted input to the agent. gh-aw's threat-detection job reviews the agent's
   output before safe outputs apply; keep it on (the default).
 - The allowed-files restriction plus the guard check stop a prompt-injected agent from changing code, workflows
@@ -327,8 +274,8 @@ options are:
 - Unit tests for the gate, context and guard scripts (`src/__tests__/auto-docs-*.test.ts`), including a check
   that every page in `docs-map.yml` exists and that the guard's list matches the workflow's `allowed-files`.
 - `gh aw compile --strict --no-emit` for `.github/workflows/*.md` in `gh-aw-validate.yml`.
-- After the App is set up: run it by hand on a test branch with an open PR, then label a few past `feat` PRs (for example the realtime stream and webhook monitoring
-  PRs, reopened as test branches) with `docs:generate` and compare the output with the docs written by hand.
+- Run it by hand on a test branch with an open PR, then label a few past `feat` PRs (for example the
+  realtime stream and webhook monitoring PRs, reopened as test branches) with `docs:generate` and compare the output with the docs written by hand.
 - The same with past `fix` PRs, including at least one that needed no docs change, to check the "no changes
   needed" comment and that the agent doesn't invent docs for internal fixes.
 
@@ -338,6 +285,8 @@ options are:
   *Engine: Copilot Fusion*).
 - **Scope:** `feat` and `fix` PRs run automatically; other types only with `docs:generate`.
 - **No-change runs:** always post a short comment.
-- **Push identity:** a dedicated GitHub App, not `GITHUB_TOKEN` and not the existing HubHelper App.
+- **Push identity:** the run's `GITHUB_TOKEN`; no App or stored key. CI runs on the docs commit only after the
+  next push or a close and reopen.
+- **Manual runs:** by branch name; the branch must have an open PR to `main`.
 - **Rollout:** on for `feat` and `fix` PRs from day one; no label-only pilot.
 - **README:** only sections that already cover the changed feature.

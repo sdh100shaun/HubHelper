@@ -57,8 +57,6 @@ jobs:
           EVENT_PATH: ${{ github.event_path }}
           ACTOR: ${{ github.actor }}
           BRANCH: ${{ inputs.branch }}
-          APP_SLUG: ${{ vars.AUTO_DOCS_APP_SLUG }}
-          APP_CLIENT_ID: ${{ vars.AUTO_DOCS_APP_CLIENT_ID }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -80,24 +78,20 @@ jobs:
           fi
           head_sha=$(jq -r .head.sha pr.json)
           message=$(gh api "repos/$REPO/commits/$head_sha" --jq .commit.message)
-          bot=""
-          if [ -n "$APP_SLUG" ]; then bot="${APP_SLUG}[bot]"; fi
           jq -n \
             --slurpfile pr pr.json --slurpfile event "$EVENT_PATH" \
             --arg action "$action" --arg message "$message" --arg actor "$ACTOR" \
-            --arg bot "$bot" --arg client "$APP_CLIENT_ID" \
             '$pr[0] as $p | {
               action: $action,
               addedLabel: ($event[0].label.name // null),
               state: $p.state,
-              appClientId: $client,
               title: $p.title,
               draft: $p.draft,
               labels: [$p.labels[].name],
               headRepo: ($p.head.repo.full_name // ""),
               baseRepo: $p.base.repo.full_name,
               actor: $actor,
-              botLogin: (if $bot == "" then null else $bot end),
+              botLogin: "github-actions[bot]",
               headCommitMessage: $message
             }' > gate-input.json
           node scripts/auto-docs-gate.ts < gate-input.json | tee -a "$GITHUB_OUTPUT"
@@ -182,20 +176,16 @@ steps:
 
 safe-outputs:
   needs: [docs_gate]
-  # The App's private key is a secret of the `auto-docs` environment, not a repository
-  # secret: only the jobs that name this environment (the safe-output jobs) can read it, so
-  # the agent job, the gate and every other workflow in the repository never see it.
-  # (String form: gh-aw v1.4.0 mis-parses the object form with `deployment: false`.)
-  environment: auto-docs
-  # Writes go through the dedicated auto-docs GitHub App, not GITHUB_TOKEN, so its
-  # commits trigger CI. The App has Contents and Pull requests write on this repository only.
-  github-app:
-    client-id: ${{ vars.AUTO_DOCS_APP_CLIENT_ID }}
-    private-key: ${{ secrets.AUTO_DOCS_APP_PRIVATE_KEY }}
+  # Writes use the run's own GITHUB_TOKEN: no App, private key or other stored credential.
+  # GitHub doesn't start workflows for pushes made with it, so CI doesn't run on the docs
+  # commit until the next push (or a close and reopen) of the pull request. That also means
+  # this workflow can never re-trigger itself.
   push-to-pull-request-branch:
     # The triggering PR, or on a manual run the PR the gate found for the branch.
     target: ${{ github.event.pull_request.number || needs.docs_gate.outputs.pr-number }}
     if-no-changes: ignore
+    # No extra empty commit to start CI: that needs a PAT or an App token.
+    github-token-for-extra-empty-commit: none
     fallback-as-pull-request: false
     # Exclusive allowlist: a patch touching any other file is refused.
     allowed-files:

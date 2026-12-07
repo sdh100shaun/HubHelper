@@ -27,9 +27,6 @@ export const SKIP_LABEL = 'docs:skip';
 /** Marker the workflow puts in the subject of every docs commit it pushes. */
 export const COMMIT_MARKER = '[auto-docs]';
 
-/** Prefix of the placeholder values set before the auto-docs App exists. */
-export const PLACEHOLDER_PREFIX = 'PLACEHOLDER';
-
 export interface GateInput {
   /**
    * `pull_request` activity type (`opened`, `synchronize`, `labeled`…), or
@@ -38,8 +35,6 @@ export interface GateInput {
   action: string;
   /** `open` or `closed`. Only checked for manual runs; PR events are always on open PRs. */
   state?: string;
-  /** `vars.AUTO_DOCS_APP_CLIENT_ID`: empty or a placeholder means the App isn't set up. */
-  appClientId?: string;
   /** Name of the label that was added, for `labeled` events. */
   addedLabel?: string;
   title: string;
@@ -50,7 +45,7 @@ export interface GateInput {
   baseRepo: string;
   /** Login of the account that caused the event (`github.actor`). */
   actor: string;
-  /** Login of the auto-docs GitHub App's bot user, e.g. `hubhelper-docs[bot]`. */
+  /** Login the workflow pushes as (`github-actions[bot]` for GITHUB_TOKEN). */
   botLogin?: string;
   /** Full message of the PR's head commit. */
   headCommitMessage: string;
@@ -73,19 +68,9 @@ function sameLogin(a: string, b: string): boolean {
   return normalise(a) === normalise(b);
 }
 
-/** True when the App's client ID is missing or still the placeholder. */
-export function appMissing(clientId: string | undefined): boolean {
-  const value = clientId?.trim() ?? '';
-  return value === '' || value.toUpperCase().startsWith(PLACEHOLDER_PREFIX);
-}
-
 export function decide(input: GateInput): GateDecision {
   const labels = input.labels.map((label) => label.toLowerCase());
 
-  // Without the App, safe outputs can't push or comment: skip before paying for inference.
-  if (appMissing(input.appClientId)) {
-    return { run: false, reason: 'auto-docs GitHub App is not configured yet' };
-  }
   if (input.headRepo.toLowerCase() !== input.baseRepo.toLowerCase()) {
     return { run: false, reason: 'pull request is from a fork' };
   }
@@ -104,7 +89,7 @@ export function decide(input: GateInput): GateDecision {
     return { run: false, reason: `pull request has the ${SKIP_LABEL} label` };
   }
   if (input.botLogin && sameLogin(input.actor, input.botLogin)) {
-    return { run: false, reason: 'event was caused by the auto-docs App' };
+    return { run: false, reason: 'event was caused by the auto-docs bot' };
   }
 
   // A label only matters when it is the label that asks for docs; any other
