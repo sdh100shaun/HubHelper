@@ -110,7 +110,8 @@ Frontmatter (sketch):
 
 ```yaml
 description: Draft user documentation for a new feature and push it to the pull request for review
-engine: copilot            # matches hubhelper-org-audit.md; `claude` also works (needs ANTHROPIC_API_KEY)
+engine:
+  id: copilot              # Copilot Fusion is the target model routing; see "Engine: Copilot Fusion"
 timeout-minutes: 15
 permissions:
   contents: read
@@ -154,6 +155,31 @@ Instructions in the Markdown body tell the agent to:
    nothing and say so in the comment.
 7. If this PR already has an `[auto-docs]` commit, update those pages in place rather than adding new ones, and
    don't overwrite edits a person has made since (check `git log` on each file).
+
+### Engine: Copilot Fusion
+
+Decision: use the **Copilot engine with Copilot Fusion** (Copilot's `auto` model routing), billed to the
+organisation through `copilot-requests: write`, like `hubhelper-org-audit.md`.
+
+**Blocker (checked 2026-12-07):** gh-aw can't select Fusion yet. With `engine.model: auto` plus an
+`--auto-tier` argument, gh-aw resolves `auto` to a fixed model before launch, and the Copilot CLI then rejects
+the tier ("Auto preference requires the selected model to be `auto`"). Supporting it needs the agent firewall's
+api-proxy to run the Copilot CLI natively:
+
+- `github/gh-aw-firewall#11514` (native Auto routing): closed as *not planned* on 2026-11-13; its draft PR #11517
+  was closed unmerged because the authentication and spend-control contract isn't settled.
+- `github/gh-aw#74970` (`--auto-tier` conflicts with the harness resolving `auto`): open. Track this one.
+
+**Until it lands:**
+
+1. Ship with `engine: { id: copilot }` and no `model`, so gh-aw uses its default Copilot model. Don't set
+   `model: auto` with an `--auto-tier` argument: it fails at launch.
+2. When `gh-aw#74970` ships, bump `GH_AW_VERSION`, set `engine.model: auto` and the Fusion tier the gh-aw
+   docs name at that point, and confirm with `gh aw compile --strict` and one `workflow_dispatch` dry run.
+   Tier names seen in the issue discussion (`balance`, `hydrafusion-max`) aren't confirmed by any official doc
+   yet, so don't copy them in unchecked.
+3. Don't work around it by running the Copilot CLI in a plain Actions job: that loses the sandbox, firewall and
+   threat detection this plan relies on.
 
 ### Restricting what it can change
 
@@ -225,8 +251,7 @@ one-liner instead ("No user-facing changes found, so no docs were generated"); d
 
 ## Open questions
 
-1. Engine: stay on `copilot` (billed through the organisation, matches the audit workflow) or use `claude`?
-2. Should a `fix` that changes CLI flags trigger it automatically, or only with the `docs:generate` label?
-3. Post a comment when nothing was needed, or stay silent?
-4. Which GitHub App should own the push: the existing HubHelper App or a separate, docs-only App with
+1. Should a `fix` that changes CLI flags trigger it automatically, or only with the `docs:generate` label?
+2. Post a comment when nothing was needed, or stay silent?
+3. Which GitHub App should own the push: the existing HubHelper App or a separate, docs-only App with
    `contents: write` on this repository only?
