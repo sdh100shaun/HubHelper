@@ -309,8 +309,7 @@ documentation changes were needed.
 - Review its pages like any other change, and edit them freely: later runs leave your edits alone.
 - Lines it was unsure of are marked `<!-- auto-docs: please check: … -->`.
 - Add the `docs:generate` label to run it on another type of pull request, or to run it again. Maintainers
-  can also run it from the Actions tab (*Auto-docs*, with `{"item_type":"pull_request","item_number":<n>}` as
-  the agent caller context).
+  can also run it from the Actions tab (*Auto-docs*, entering the branch of an open pull request).
 - Add the `docs:skip` label to turn it off for your pull request.
 - It doesn't run on drafts or on pull requests from forks.
 

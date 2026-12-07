@@ -13,11 +13,15 @@ on:
       - 'config/**'
       - '!src/__tests__/**'
       - '!src/__mocks__/**'
-  # Manual run for one pull request. gh-aw adds its reserved `aw_context` input to this
-  # trigger; that input is how gh-aw checks out a PR on a manual run. Fill it in as
-  #   {"item_type":"pull_request","item_number":123}
-  # or run: gh workflow run auto-docs.lock.yml -f aw_context='{"item_type":"pull_request","item_number":123}'
+  # Manual run on a nominated branch, which must have an open pull request to main:
+  #   gh workflow run auto-docs.lock.yml -f branch=<branch>
+  # (gh-aw also adds its reserved `aw_context` input to this trigger; leave it empty.)
   workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to document (must have an open pull request to main)
+        required: true
+        type: string
   # Fork pull requests are blocked by gh-aw's default (no `forks:` entry): safe outputs
   # cannot push to a fork, and fork code must not reach the engine's credentials.
 
@@ -32,6 +36,7 @@ jobs:
     outputs:
       should-run: ${{ steps.gate.outputs.should-run }}
       reason: ${{ steps.gate.outputs.reason }}
+      pr-number: ${{ steps.gate.outputs.pr-number }}
     steps:
       - name: Check out the gate script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,21 +56,23 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           EVENT_PATH: ${{ github.event_path }}
           ACTOR: ${{ github.actor }}
+          BRANCH: ${{ inputs.branch }}
           APP_SLUG: ${{ vars.AUTO_DOCS_APP_SLUG }}
           APP_CLIENT_ID: ${{ vars.AUTO_DOCS_APP_CLIENT_ID }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            # Manual run: the pull request comes from gh-aw's aw_context input.
-            number=$(jq -r '(.inputs.aw_context // "") as $c
-              | if $c == "" then "" else ($c | fromjson
-                | if .item_type == "pull_request" then (.item_number | tostring) else "" end) end' \
-              "$EVENT_PATH")
-            if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error::Set aw_context to {\"item_type\":\"pull_request\",\"item_number\":<number>}"
+            # Manual run: find the open pull request from the nominated branch to main.
+            if ! git check-ref-format --branch "$BRANCH" >/dev/null 2>&1; then
+              echo "::error::'$BRANCH' is not a valid branch name"
               exit 1
             fi
-            gh api "repos/$REPO/pulls/$number" > pr.json
+            gh api -X GET "repos/$REPO/pulls" -f state=open -f base=main \
+              -f head="${REPO%%/*}:$BRANCH" --jq '.[0] // empty' > pr.json
+            if [ ! -s pr.json ]; then
+              echo "::error::No open pull request from '$BRANCH' to main. Open one, then run this again."
+              exit 1
+            fi
             action=workflow_dispatch
           else
             jq .pull_request "$EVENT_PATH" > pr.json
@@ -94,13 +101,14 @@ jobs:
               headCommitMessage: $message
             }' > gate-input.json
           node scripts/auto-docs-gate.ts < gate-input.json | tee -a "$GITHUB_OUTPUT"
+          echo "pr-number=$(jq -r .number pr.json)" >> "$GITHUB_OUTPUT"
 
 if: needs.docs_gate.outputs.should-run == 'true'
 
 concurrency:
   group: >-
-    auto-docs-${{ github.event.pull_request.number ||
-    fromJSON(github.event.inputs.aw_context || '{}').item_number || github.run_id }}
+    auto-docs-${{ github.event.pull_request.head.ref || inputs.branch || github.run_id }}
+  job-discriminator: ${{ github.event.pull_request.head.ref || inputs.branch || github.run_id }}
   cancel-in-progress: true
 
 # The agent job is read-only. Its only writes are the safe outputs below.
@@ -121,6 +129,10 @@ network:
 
 checkout:
   fetch-depth: 0 # full history, so the base...head diff and git log work
+  # Manual runs check out the nominated branch. On pull request events this is empty, so
+  # gh-aw checks out the PR head as usual. The gate has already confirmed the branch has an
+  # open PR in this repository, and only people with write access can run the workflow.
+  ref: ${{ inputs.branch }}
 
 tools:
   github:
@@ -161,22 +173,28 @@ steps:
       # where it branched from main.
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-      PR_NUMBER: >-
-        ${{ github.event.pull_request.number ||
-        fromJSON(github.event.inputs.aw_context || '{}').item_number }}
+      PR_NUMBER: ${{ needs.docs_gate.outputs.pr-number }}
     run: |
+      set -euo pipefail
       head="${HEAD_SHA:-$(git rev-parse HEAD)}"
       base="${BASE_SHA:-$(git merge-base origin/main "$head")}"
       node scripts/auto-docs-context.ts "$base" "$head" /tmp/gh-aw/agent/auto-docs "$PR_NUMBER"
 
 safe-outputs:
+  needs: [docs_gate]
+  # The App's private key is a secret of the `auto-docs` environment, not a repository
+  # secret: only the jobs that name this environment (the safe-output jobs) can read it, so
+  # the agent job, the gate and every other workflow in the repository never see it.
+  # (String form: gh-aw v1.4.0 mis-parses the object form with `deployment: false`.)
+  environment: auto-docs
   # Writes go through the dedicated auto-docs GitHub App, not GITHUB_TOKEN, so its
   # commits trigger CI. The App has Contents and Pull requests write on this repository only.
   github-app:
     client-id: ${{ vars.AUTO_DOCS_APP_CLIENT_ID }}
     private-key: ${{ secrets.AUTO_DOCS_APP_PRIVATE_KEY }}
   push-to-pull-request-branch:
-    target: triggering
+    # The triggering PR, or on a manual run the PR the gate found for the branch.
+    target: ${{ github.event.pull_request.number || needs.docs_gate.outputs.pr-number }}
     if-no-changes: ignore
     fallback-as-pull-request: false
     # Exclusive allowlist: a patch touching any other file is refused.
@@ -190,7 +208,7 @@ safe-outputs:
         - README.md # this workflow may update matching README sections
   add-comment:
     max: 1
-    target: triggering
+    target: ${{ github.event.pull_request.number || needs.docs_gate.outputs.pr-number }}
     replace-older-comments: true
 ---
 
@@ -198,7 +216,7 @@ safe-outputs:
 
 You keep HubHelper's user documentation in step with the code. The pull request you are
 working on in ${{ github.repository }} is a feature or a fix, was labelled `docs:generate`, or
-was run by hand; its number is `pullRequestNumber` in `context.json` below. Draft or update the documentation it needs, commit it, and
+was run by hand on its branch; its number is `pullRequestNumber` in `context.json` below. Draft or update the documentation it needs, commit it, and
 post one short comment saying what you did. If it needs no documentation, change nothing and
 still post the comment.
 

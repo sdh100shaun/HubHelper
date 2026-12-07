@@ -62,19 +62,19 @@ a broken workflow can't be released. It also compiles this repository's own agen
 (and on any pull request labelled `docs:generate`), a Copilot agent drafts or updates the documentation in
 `website/content/docs/`, pushes it to the pull request branch as a `docs(auto): … [auto-docs]` commit, and
 posts one comment saying what it changed, or that nothing was needed. `docs:skip` turns it off for a pull
-request; drafts and forks are skipped. To run it by hand on one open pull request:
+request; drafts and forks are skipped. To run it by hand on a branch with an open pull request to `main`:
 
 ```bash
-gh workflow run auto-docs.lock.yml -f aw_context='{"item_type":"pull_request","item_number":123}'
+gh workflow run auto-docs.lock.yml -f branch=<branch>
 ```
 
 - `scripts/auto-docs-gate.ts` decides whether the agent runs; `scripts/auto-docs-context.ts` gathers the
   changed files, the candidate pages from `.github/docs-map.yml`, the diff and `--help` for every command.
 - Pushes and comments go through a dedicated GitHub App, so CI runs on the docs commit. Configure
   `AUTO_DOCS_APP_CLIENT_ID` and `AUTO_DOCS_APP_SLUG` (repository variables) and `AUTO_DOCS_APP_PRIVATE_KEY`
-  (repository secret). The App needs Contents and Pull requests write, on this repository only.
-  `scripts/auto-docs-placeholders.sh` creates them with placeholder values, plus the two labels; runs are
-  skipped until the client ID is real.
+  (a secret of the `auto-docs` environment, so only the safe-output jobs can read it). The App needs Contents
+  and Pull requests write, on this repository only. `scripts/auto-docs-placeholders.sh` creates them with
+  placeholder values, plus the environment and the two labels; runs are skipped until the client ID is real.
 - `auto-docs-guard.yml` checks, independently, that every `[auto-docs]` commit only changes
   `website/content/docs/**`, `website/docmd.config.js` or `README.md`.
 
