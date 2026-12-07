@@ -1,4 +1,4 @@
-# Plan: Auto-generate documentation for new features on pull requests
+# Plan: Auto-generate documentation for features and fixes on pull requests
 
 Status: Proposed · Owner: TBC · Related: [`AGENTIC_WORKFLOW_PLAN.md`](./AGENTIC_WORKFLOW_PLAN.md)
 
@@ -7,8 +7,9 @@ confirm them with `gh aw compile --strict` before merging.
 
 ## Goal
 
-When a pull request adds a feature, a workflow drafts or updates the user documentation for it, commits the
-changes **to that pull request's branch**, and leaves one short comment saying what it generated. The author and
+When a pull request adds a feature or fixes a bug, a workflow drafts or updates the user documentation for it,
+commits the changes **to that pull request's branch**, and leaves one short comment saying what it generated, or
+that no documentation changes were needed. The author and
 reviewers then review the docs alongside the code, as part of the same pull request. Nothing is merged or
 published without a person approving the pull request.
 
@@ -26,11 +27,11 @@ The repository already uses GitHub Agentic Workflows (`gh-aw/workflows/hubhelper
 
 ```text
 pull_request ──▶ docs_gate (custom job)          ──▶ agent (sandbox, read-only)       ──▶ safe_outputs
-                 • feat PR? not a fork? not bot?     • reads diff + context.json         • push-to-pull-request-branch
+                 • feat/fix PR? not fork? not bot?   • reads diff + context.json         • push-to-pull-request-branch
                  • opt-out label?                    • edits website/content/docs/**,       (docs files only)
                  • changed files → docs-map          •   docmd.config.js, README.md      • add-comment (1, replaces
                  • writes context.json artifact      • docs:validate + docs:build           older ones)
-                                                     • or noop                           • noop
+                                                     • or decides no change needed       • pushed as the auto-docs App
 ```
 
 ## Files to add
@@ -65,9 +66,10 @@ on:
 
 The `docs_gate` job then skips the agent (sets `should_run=false`) unless **all** of these hold:
 
-1. **It is a feature.** The PR title is a conventional-commit `feat` (`^feat(\(.+\))?!?:`). Conventional commits
-   are already enforced by `conventional-commits.yml`, so this is a reliable signal. A `docs:generate` label
-   forces a run for other types (for example a `fix` that changes CLI behaviour).
+1. **It is a feature or a fix.** The PR title is a conventional-commit `feat` or `fix`
+   (`^(feat|fix)(\(.+\))?!?:`). Conventional commits are already enforced by `conventional-commits.yml`, so this
+   is a reliable signal. A `docs:generate` label forces a run for other types (for example a `refactor` that
+   changes a default).
 2. **It is not opted out.** No `docs:skip` label.
 3. **It is not a draft.** Drafts wait until `ready_for_review`, so the agent doesn't redo docs on every WIP push.
 4. **It is not from a fork.** Safe outputs cannot push to a fork's branch, and fork PRs must not reach the
@@ -109,7 +111,7 @@ Runs with `contents: read`, `pull-requests: read`. It writes `context.json` as a
 Frontmatter (sketch):
 
 ```yaml
-description: Draft user documentation for a new feature and push it to the pull request for review
+description: Draft user documentation for a feature or fix and push it to the pull request for review
 engine:
   id: copilot              # Copilot Fusion is the target model routing; see "Engine: Copilot Fusion"
 timeout-minutes: 15
@@ -133,16 +135,26 @@ safe-outputs:
     max: 1
     target: triggering
     hide-older-comments: true
-  noop:
+  github-app:              # check the key name with `gh aw compile --strict`; see "GitHub App"
+    app-id: ${{ vars.AUTO_DOCS_APP_ID }}
+    private-key: ${{ secrets.AUTO_DOCS_APP_PRIVATE_KEY }}
 ```
+
+`noop` is deliberately not offered: every run that reaches the agent ends with a comment, including when no docs
+changes are needed.
 
 Instructions in the Markdown body tell the agent to:
 
 1. Read `context.json`, the PR diff, `CLAUDE.md` (sections *Documentation Site* and *Documentation Language*)
    and every candidate page.
-2. Decide: **update** existing pages, **add** a new page under `website/content/docs/features/` (and add it to
-   `navigation` in `website/docmd.config.js`), or **nothing** (`noop` with a one-line reason, e.g. internal
-   refactor with no user-visible change).
+2. Decide what the change needs, by type:
+   - **`feat`**: **update** existing pages, or **add** a new page under `website/content/docs/features/` (and
+     add it to `navigation` in `website/docmd.config.js`).
+   - **`fix`**: correct pages that describe the old, wrong behaviour; update changed defaults, flags, output or
+     error messages; add a troubleshooting entry when the fix changes what users see or must do (for example a
+     new error message or a workaround that is no longer needed). A fix doesn't get a new page.
+   - **Nothing**, when there is no user-visible change (for example an internal refactor, or a fix to behaviour
+     the docs never described). It still posts the comment, with a one-line reason.
 3. Follow the house rules: UK English in prose (CLI names and JSON fields unchanged); absolute site links
    (`/docs/getting-started/`); `::: callout` syntax; a language on every code fence; placeholders such as
    `<org>` and `$GITHUB_TOKEN`, never real names or tokens.
@@ -209,19 +221,44 @@ Please review these like any other change. Edit freely: later runs won't overwri
 Add the `docs:skip` label to turn this off for this PR.
 ```
 
-When nothing is needed, it posts nothing (`noop`), so non-docs features don't get noise. Optionally post a
-one-liner instead ("No user-facing changes found, so no docs were generated"); decide during the pilot.
+When nothing is needed, it still posts a short comment, so reviewers know the workflow ran and checked:
+
+```markdown
+### 📝 Auto-docs
+
+No documentation changes needed for **fix(auth): handle expired token refresh correctly**: the fix restores the
+behaviour already described in `/docs/authentication/`, and no flags, defaults or messages changed.
+
+If you think the docs should change, add the `docs:generate` label to run it again, or edit them yourself.
+```
+
+The comment is replaced on each run, so a PR carries one current comment, not a trail.
 
 ## Loop prevention and CI
 
 - Commits pushed with the default `GITHUB_TOKEN` **don't trigger other workflows**, so CI wouldn't run on the
-  docs commit and branch protection could block merging. Use a **GitHub App token** for the safe-outputs push
-  (gh-aw supports App credentials for safe outputs), so `ci.yml`, `deploy-docs.yml`'s build check and
+  docs commit and branch protection could block merging. The safe-outputs job pushes and comments with the
+  **auto-docs GitHub App** (see *GitHub App*), so `ci.yml`, `deploy-docs.yml`'s build check and
   `playwright.yml` run on the docs as well.
 - That push then re-triggers `auto-docs` itself (`synchronize`). The gate's check on the `[auto-docs]` trailer
   in the head commit stops the loop, and `concurrency: auto-docs-${{ github.event.pull_request.number }}` with
   `cancel-in-progress: true` stops overlapping runs on rapid pushes.
 - The commit message must pass `conventional-commits.yml`: `docs(auto): document <feature> [auto-docs]`.
+
+## GitHub App
+
+The safe-outputs job authenticates as a **dedicated GitHub App** (working name *HubHelper Docs Bot*), not with
+`GITHUB_TOKEN`, so its commits trigger CI and are clearly attributed to the bot in the PR history.
+
+- **Not the existing HubHelper App.** Our own guidance (`/docs/github-app/`, *Minimum Permissions*) says not to
+  grant that App `Contents: Write`, because its key reads the whole organisation. A separate App keeps the
+  write key small.
+- **Permissions:** Contents: Read and write; Pull requests: Read and write; Metadata: Read. Nothing else.
+- **Installation:** this repository only.
+- **Credentials:** `AUTO_DOCS_APP_ID` as a repository variable and `AUTO_DOCS_APP_PRIVATE_KEY` as a repository
+  secret. Only the safe-outputs job reads them; the agent never sees them.
+- **Branch protection:** if `main` requires signed commits, check that commits made through the App's API are
+  signed (GitHub signs commits created through the REST API) or exempt the bot.
 
 ## Security
 
@@ -237,7 +274,7 @@ one-liner instead ("No user-facing changes found, so no docs were generated"); d
 
 1. **Pilot (2 weeks):** `docs:generate` label only, no automatic trigger. Review every output by hand and tune
    the prompt and `docs-map.yml`.
-2. **Default on for `feat` PRs**, with `docs:skip` to opt out.
+2. **Default on for `feat` and `fix` PRs**, with `docs:skip` to opt out.
 3. **Review after a month:** how many suggestions were kept, edited or reverted; time per run; cost. Drop or
    rework it if most drafts need rewriting.
 
@@ -248,10 +285,12 @@ one-liner instead ("No user-facing changes found, so no docs were generated"); d
   rather than inline shell.
 - Dry runs with `workflow_dispatch` against past `feat` PRs (for example the realtime stream and webhook
   monitoring PRs) and compare the output with the docs that were written by hand.
+- Dry runs against past `fix` PRs, including at least one that needed no docs change, to check the
+  "no changes needed" comment and that the agent doesn't invent docs for internal fixes.
 
-## Open questions
+## Decisions
 
-1. Should a `fix` that changes CLI flags trigger it automatically, or only with the `docs:generate` label?
-2. Post a comment when nothing was needed, or stay silent?
-3. Which GitHub App should own the push: the existing HubHelper App or a separate, docs-only App with
-   `contents: write` on this repository only?
+- **Engine:** Copilot, targeting Copilot Fusion (see *Engine: Copilot Fusion*).
+- **Scope:** `feat` and `fix` PRs run automatically; other types only with `docs:generate`.
+- **No-change runs:** always post a short comment.
+- **Push identity:** a dedicated GitHub App, not `GITHUB_TOKEN` and not the existing HubHelper App.
