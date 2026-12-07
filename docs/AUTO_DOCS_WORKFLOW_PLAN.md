@@ -161,7 +161,7 @@ Instructions in the Markdown body tell the agent to:
 4. Write only what the diff supports. Every flag, default and example must come from the code or the `--help`
    output in `context.json`. Mark anything uncertain with a `<!-- auto-docs: please check … -->` comment rather
    than guessing.
-5. Update the `README.md` feature list only if the feature is user-facing and the README has a matching section.
+5. Update `README.md` only where it already has a section about the changed feature; never add new sections.
    Leave `CHANGELOG.md` to the release process.
 6. Run `npm run docs:validate` and `npm run docs:build`. If either fails, fix it; if it still fails, push
    nothing and say so in the comment.
@@ -186,11 +186,13 @@ api-proxy to run the Copilot CLI natively:
 
 1. Ship with `engine: { id: copilot }` and no `model`, so gh-aw uses its default Copilot model. Don't set
    `model: auto` with an `--auto-tier` argument: it fails at launch.
-2. When `gh-aw#74970` ships, bump `GH_AW_VERSION`, set `engine.model: auto` and the Fusion tier the gh-aw
+2. A weekly scheduled check (a Claude Code scheduled task, kept outside this workflow) watches `github/gh-aw` and
+   reports when Fusion becomes selectable.
+3. When `gh-aw#74970` ships, bump `GH_AW_VERSION`, set `engine.model: auto` and the Fusion tier the gh-aw
    docs name at that point, and confirm with `gh aw compile --strict` and one `workflow_dispatch` dry run.
    Tier names seen in the issue discussion (`balance`, `hydrafusion-max`) aren't confirmed by any official doc
    yet, so don't copy them in unchecked.
-3. Don't work around it by running the Copilot CLI in a plain Actions job: that loses the sandbox, firewall and
+4. Don't work around it by running the Copilot CLI in a plain Actions job: that loses the sandbox, firewall and
    threat detection this plan relies on.
 
 ### Restricting what it can change
@@ -272,10 +274,9 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
 
 ## Rollout
 
-1. **Pilot (2 weeks):** `docs:generate` label only, no automatic trigger. Review every output by hand and tune
-   the prompt and `docs-map.yml`.
-2. **Default on for `feat` and `fix` PRs**, with `docs:skip` to opt out.
-3. **Review after a month:** how many suggestions were kept, edited or reverted; time per run; cost. Drop or
+1. **On from day one** for `feat` and `fix` PRs, with `docs:skip` to opt out. For the first few weeks, check
+   every output by hand and tune the prompt and `docs-map.yml`.
+2. **Review after a month:** how many suggestions were kept, edited or reverted; time per run; cost. Drop or
    rework it if most drafts need rewriting.
 
 ## Testing
@@ -290,7 +291,10 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
 
 ## Decisions
 
-- **Engine:** Copilot, targeting Copilot Fusion (see *Engine: Copilot Fusion*).
+- **Engine:** Copilot on gh-aw's default model now; switch to Copilot Fusion when gh-aw supports it (see
+  *Engine: Copilot Fusion*).
 - **Scope:** `feat` and `fix` PRs run automatically; other types only with `docs:generate`.
 - **No-change runs:** always post a short comment.
 - **Push identity:** a dedicated GitHub App, not `GITHUB_TOKEN` and not the existing HubHelper App.
+- **Rollout:** on for `feat` and `fix` PRs from day one; no label-only pilot.
+- **README:** only sections that already cover the changed feature.
