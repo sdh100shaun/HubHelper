@@ -1,16 +1,16 @@
 # Plan: Auto-generate documentation for features and fixes on pull requests
 
-Status: Proposed · Owner: TBC · Related: [`AGENTIC_WORKFLOW_PLAN.md`](./AGENTIC_WORKFLOW_PLAN.md)
+Status: Built, awaiting GitHub App set-up · Owner: TBC · Related: [`AGENTIC_WORKFLOW_PLAN.md`](./AGENTIC_WORKFLOW_PLAN.md)
 
-Key names below follow gh-aw `v1.4.0` (the version `gh-aw-validate.yml` pins). gh-aw changes quickly, so
-confirm them with `gh aw compile --strict` before merging.
+Key names below follow gh-aw `v1.4.0` (the version `gh-aw-validate.yml` pins) and were checked by compiling
+the workflow with `gh aw compile --strict`.
 
 ## Goal
 
 When a pull request adds a feature or fixes a bug, a workflow drafts or updates the user documentation for it,
 commits the changes **to that pull request's branch**, and leaves one short comment saying what it generated, or
-that no documentation changes were needed. The author and
-reviewers then review the docs alongside the code, as part of the same pull request. Nothing is merged or
+that no documentation changes were needed. The author and reviewers then review the docs alongside the code, as
+part of the same pull request. Nothing is merged or
 published without a person approving the pull request.
 
 ## Approach: a gh-aw agentic workflow
@@ -26,23 +26,30 @@ The repository already uses GitHub Agentic Workflows (`gh-aw/workflows/hubhelper
   pull requests that don't need it.
 
 ```text
-pull_request ──▶ docs_gate (custom job)          ──▶ agent (sandbox, read-only)       ──▶ safe_outputs
-                 • feat/fix PR? not fork? not bot?   • reads diff + context.json         • push-to-pull-request-branch
-                 • opt-out label?                    • edits website/content/docs/**,       (docs files only)
-                 • changed files → docs-map          •   docmd.config.js, README.md      • add-comment (1, replaces
-                 • writes context.json artifact      • docs:validate + docs:build           older ones)
-                                                     • or decides no change needed       • pushed as the auto-docs App
+pull_request ──▶ docs_gate (custom job)          ──▶ agent job                        ──▶ safe_outputs
+                 • feat/fix PR? not fork? not bot?   steps (outside the sandbox):        • push-to-pull-request-branch
+                 • docs:skip / docs:generate?        • npm ci, build, context script        (docs files only)
+                 • draft?                            agent (sandbox, read-only):         • add-comment (1, replaces
+                                                     • reads context, edits docs            the previous one)
+                                                     • docs:validate + docs:build        • as the auto-docs App
 ```
 
-## Files to add
+## Files
 
 | File | Purpose |
 |------|---------|
 | `.github/workflows/auto-docs.md` | gh-aw source: frontmatter + agent instructions |
-| `.github/workflows/auto-docs.lock.yml` | Compiled by `gh aw compile`; committed alongside the source |
-| `.github/docs-map.yml` | Maps source paths to the doc pages that describe them (see below) |
-| `.github/workflows/gh-aw-validate.yml` | Extend `paths` and the compile step to cover `.github/workflows/*.md` |
-| `website/content/docs/contributing.md` | Short section on what the bot does and how to opt out |
+| `.github/workflows/auto-docs.lock.yml` | Compiled with `gh aw compile auto-docs --strict`; committed with the source |
+| `.github/workflows/auto-docs-guard.yml` | CI check that `[auto-docs]` commits only change docs |
+| `.github/docs-map.yml` | Maps source paths to the doc pages that describe them |
+| `scripts/auto-docs-gate.ts` | Decides whether the agent runs (tested in `src/__tests__/auto-docs-gate.test.ts`) |
+| `scripts/auto-docs-context.ts` | Gathers the agent's context (tested in `auto-docs-context.test.ts`) |
+| `scripts/auto-docs-guard.ts` | Used by the guard check (tested in `auto-docs-guard.test.ts`) |
+| `.github/workflows/gh-aw-validate.yml` | Also compiles `.github/workflows/*.md` in strict mode |
+| `website/content/docs/contributing.md` | What the bot does and how to opt out |
+
+The scripts are TypeScript that Node 24 runs directly (type stripping), so the workflow needs no build step for
+them. They live outside `src/` so they don't ship in the npm package.
 
 ## When it runs
 
@@ -51,97 +58,47 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches: [main]
-    paths:
-      - 'src/**'
-      - 'policies/**'
-      - 'hosted/**'
-      - 'infra/**'
-      - '!src/__tests__/**'
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: Pull request number to document
-        required: true
+    paths: ['src/**', 'policies/**', 'infra/**', 'config/**', '!src/__tests__/**', '!src/__mocks__/**']
 ```
 
-The `docs_gate` job then skips the agent (sets `should_run=false`) unless **all** of these hold:
+There is no `workflow_dispatch`: `push-to-pull-request-branch` with `target: triggering` needs a pull request
+event, and letting the agent pick any PR (`target: "*"`) would widen what it can push to. Adding the
+`docs:generate` label is the way to run it on demand.
 
-1. **It is a feature or a fix.** The PR title is a conventional-commit `feat` or `fix`
-   (`^(feat|fix)(\(.+\))?!?:`). Conventional commits are already enforced by `conventional-commits.yml`, so this
-   is a reliable signal. A `docs:generate` label forces a run for other types (for example a `refactor` that
-   changes a default).
-2. **It is not opted out.** No `docs:skip` label.
-3. **It is not a draft.** Drafts wait until `ready_for_review`, so the agent doesn't redo docs on every WIP push.
-4. **It is not from a fork.** Safe outputs cannot push to a fork's branch, and fork PRs must not reach the
-   engine's secrets. gh-aw blocks forks by default; keep it that way. Fork PRs get docs written by a maintainer.
-5. **The last commit is not the bot's own.** Skip when the head commit message carries the
-   `[auto-docs]` trailer (see *Loop prevention*).
+The `docs_gate` job (`scripts/auto-docs-gate.ts`, fed from the event payload and the head commit) skips the
+agent unless **all** of these hold. A skipped run shows as *skipped*, not failed.
 
-## The gate job (deterministic, outside the sandbox)
+1. **It is not from a fork.** Safe outputs cannot push to a fork's branch, and fork PRs must not reach the
+   engine's secrets. gh-aw also blocks forks by default (the compiled job condition checks the head repository).
+2. **It is not a draft.** Drafts wait until `ready_for_review`.
+3. **It is not opted out.** No `docs:skip` label (this wins over `docs:generate`).
+4. **The event wasn't caused by the auto-docs App** (`vars.AUTO_DOCS_APP_SLUG` + `[bot]`).
+5. For `labeled` events: **the label added is `docs:generate`**. Any other label is ignored, so labelling a PR
+   doesn't start a paid run. A `docs:generate` label runs it even straight after an auto-docs commit.
+6. Otherwise: **the head commit isn't the bot's own** (no `[auto-docs]` in its subject), and the PR title is a
+   conventional-commit **`feat` or `fix`**, or the PR carries `docs:generate`.
 
-Runs with `contents: read`, `pull-requests: read`. It writes `context.json` as an artifact for the agent:
+## Context for the agent
 
-- PR number, title, body, labels, head SHA, base SHA.
-- Changed files, split into source, tests, docs and config.
-- **Candidate doc pages**, from `.github/docs-map.yml`:
+`steps:` in the agent job run before the agent starts, outside the sandbox: `npm ci`, `npm run build`, then
+`scripts/auto-docs-context.ts`, which writes to `/tmp/gh-aw/agent/auto-docs/`:
 
-  ```yaml
-  # Source glob → doc pages that describe it. First match wins; unmatched features get a new page.
-  - match: ['src/index.ts']
-    docs: ['/docs/api-reference/', '/docs/getting-started/']
-  - match: ['policies/catalog.yaml', 'src/evaluators/**']
-    docs: ['/docs/features/policy-standards/', '/docs/features/bring-your-own-policy/']
-  - match: ['src/services/webhooks/**', 'hosted/**', 'infra/**']
-    docs: ['/docs/features/webhook-monitoring/', '/docs/github-app/']
-  - match: ['src/analyzers/**']
-    docs: ['/docs/features/ai-integration/', '/docs/features/copilot-insights/']
-  - match: ['src/services/github-events-fetcher.ts', 'src/services/realtime-orchestrator.ts']
-    docs: ['/docs/api-reference/']
-  ```
-
-- **CLI surface change**: a diff of the Commander options from `src/index.ts`, made by running
-  `node dist/index.js <command> --help` on base and head. New or changed flags are the most common docs gap, and
-  this gives the agent facts instead of leaving it to infer them from the diff.
-- **Control catalogue change**: new or changed `HH-GH-###` IDs in `policies/catalog.yaml`.
-- Whether the PR **already touches docs**. If the author wrote docs, the agent reviews and fills gaps rather
-  than rewriting theirs.
+- `context.json`: changed files by kind (source, test, docs, policy, config), `candidateDocs` from
+  `.github/docs-map.yml` (test files don't count), and `docsTouched`. If the author wrote docs, the agent
+  reviews and fills gaps rather than rewriting theirs.
+- `diff.patch`: the PR's diff, without lockfiles.
+- `cli-help.txt`: `--help` for every command and subcommand, from the PR's own build. New or changed flags are
+  the most common docs gap, and this gives the agent facts instead of leaving it to infer them from the diff.
 
 ## The agent
 
-Frontmatter (sketch):
+See `.github/workflows/auto-docs.md` for the full frontmatter. In short: `engine: copilot`,
+`copilot-requests: write`, read-only `contents` and `pull-requests`, `network: [defaults, node]`, the GitHub
+`pull_requests` and `repos` toolsets, `edit`, and a short bash allowlist (read-only file commands,
+`npm run docs:validate`, `npm run docs:build`, and `git status/diff/log/show/add/commit`).
 
-```yaml
-description: Draft user documentation for a feature or fix and push it to the pull request for review
-engine:
-  id: copilot              # Copilot Fusion is the target model routing; see "Engine: Copilot Fusion"
-timeout-minutes: 15
-permissions:
-  contents: read
-  pull-requests: read
-  copilot-requests: write
-network:
-  allowed: [defaults, node] # npm registry for docs:build
-tools:
-  github:
-    toolsets: [pull_requests, repos]
-  edit:
-  bash: ['npm ci', 'npm run docs:validate', 'npm run docs:build', 'git diff', 'git status', 'cat', 'jq', 'ls']
-safe-outputs:
-  push-to-pull-request-branch:
-    target: triggering
-    if-no-changes: ignore
-    commit-title-suffix: ' [auto-docs]'
-  add-comment:
-    max: 1
-    target: triggering
-    hide-older-comments: true
-  github-app:              # check the key name with `gh aw compile --strict`; see "GitHub App"
-    app-id: ${{ vars.AUTO_DOCS_APP_ID }}
-    private-key: ${{ secrets.AUTO_DOCS_APP_PRIVATE_KEY }}
-```
-
-`noop` is deliberately not offered: every run that reaches the agent ends with a comment, including when no docs
-changes are needed.
+Every run that reaches the agent is told to end with exactly one comment, including when no docs changes are
+needed.
 
 Instructions in the Markdown body tell the agent to:
 
@@ -159,7 +116,7 @@ Instructions in the Markdown body tell the agent to:
    (`/docs/getting-started/`); `::: callout` syntax; a language on every code fence; placeholders such as
    `<org>` and `$GITHUB_TOKEN`, never real names or tokens.
 4. Write only what the diff supports. Every flag, default and example must come from the code or the `--help`
-   output in `context.json`. Mark anything uncertain with a `<!-- auto-docs: please check … -->` comment rather
+   output in `cli-help.txt`. Mark anything uncertain with a `<!-- auto-docs: please check … -->` comment rather
    than guessing.
 5. Update `README.md` only where it already has a section about the changed feature; never add new sections.
    Leave `CHANGELOG.md` to the release process.
@@ -184,12 +141,13 @@ api-proxy to run the Copilot CLI natively:
 
 **Until it lands:**
 
-1. Ship with `engine: { id: copilot }` and no `model`, so gh-aw uses its default Copilot model. Don't set
-   `model: auto` with an `--auto-tier` argument: it fails at launch.
+1. Ship with `engine: copilot` and no `model`. gh-aw v1.4.0 then uses its own model routing (goal: cost,
+   mode: auto) to pick a model per run; a repository variable `GH_AW_MODEL_AGENT_COPILOT` overrides it. Don't
+   set `model: auto` with an `--auto-tier` argument: it fails at launch.
 2. A weekly scheduled check (a Claude Code scheduled task, kept outside this workflow) watches `github/gh-aw` and
    reports when Fusion becomes selectable.
 3. When `gh-aw#74970` ships, bump `GH_AW_VERSION`, set `engine.model: auto` and the Fusion tier the gh-aw
-   docs name at that point, and confirm with `gh aw compile --strict` and one `workflow_dispatch` dry run.
+   docs name at that point, recompile with `gh aw compile auto-docs --strict`, and check one labelled run.
    Tier names seen in the issue discussion (`balance`, `hydrafusion-max`) aren't confirmed by any official doc
    yet, so don't copy them in unchecked.
 4. Don't work around it by running the Copilot CLI in a plain Actions job: that loses the sandbox, firewall and
@@ -197,16 +155,18 @@ api-proxy to run the Copilot CLI natively:
 
 ### Restricting what it can change
 
-The push safe output must only carry documentation. Enforce it in two places:
+The push safe output must only carry documentation. It is enforced in two places:
 
-- **In the safe output** with gh-aw's allowed-files setting (check the current key name with
-  `gh aw compile --strict`), limited to `website/content/docs/**`, `website/docmd.config.js` and `README.md`.
-- **In a CI check** (a small job in `ci.yml`): fail if a commit whose message carries `[auto-docs]` touches any
-  other path. This is belt and braces in case the safe output's key changes.
+- **In the safe output:** `allowed-files` is an exclusive allowlist (`website/content/docs/**`,
+  `website/docmd.config.js`, `README.md`); a patch touching anything else is refused. `protected-files` is
+  `blocked`, with only `README.md` excluded, so lockfiles, `.github/` and other protected files can never be
+  pushed.
+- **In CI:** `auto-docs-guard.yml` checks every commit with `[auto-docs]` in its subject against the same list
+  (`scripts/auto-docs-guard.ts`). A unit test keeps the two lists in step.
 
 ## The comment
 
-One comment per PR, replaced on each run (`hide-older-comments`), kept short:
+One comment per PR, updated in place on each run (`replace-older-comments`), kept short:
 
 ```markdown
 ### 📝 Auto-docs
@@ -240,12 +200,13 @@ The comment is replaced on each run, so a PR carries one current comment, not a 
 
 - Commits pushed with the default `GITHUB_TOKEN` **don't trigger other workflows**, so CI wouldn't run on the
   docs commit and branch protection could block merging. The safe-outputs job pushes and comments with the
-  **auto-docs GitHub App** (see *GitHub App*), so `ci.yml`, `deploy-docs.yml`'s build check and
-  `playwright.yml` run on the docs as well.
-- That push then re-triggers `auto-docs` itself (`synchronize`). The gate's check on the `[auto-docs]` trailer
-  in the head commit stops the loop, and `concurrency: auto-docs-${{ github.event.pull_request.number }}` with
+  **auto-docs GitHub App** (see *GitHub App*), so CI and the docs build checks run on the docs commit too.
+- That push re-triggers `auto-docs` itself (`synchronize`). The gate skips events caused by the App and head
+  commits with `[auto-docs]` in the subject, so it stops there. `concurrency` per PR with
   `cancel-in-progress: true` stops overlapping runs on rapid pushes.
-- The commit message must pass `conventional-commits.yml`: `docs(auto): document <feature> [auto-docs]`.
+- `fallback-as-pull-request: false`: if the author pushes while the agent is working, the push fails rather than
+  opening a second PR; the author's next push runs it again.
+- The commit subject passes `conventional-commits.yml`: `docs(auto): <what was documented> [auto-docs]`.
 
 ## GitHub App
 
@@ -257,10 +218,30 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
   write key small.
 - **Permissions:** Contents: Read and write; Pull requests: Read and write; Metadata: Read. Nothing else.
 - **Installation:** this repository only.
-- **Credentials:** `AUTO_DOCS_APP_ID` as a repository variable and `AUTO_DOCS_APP_PRIVATE_KEY` as a repository
-  secret. Only the safe-outputs job reads them; the agent never sees them.
-- **Branch protection:** if `main` requires signed commits, check that commits made through the App's API are
-  signed (GitHub signs commits created through the REST API) or exempt the bot.
+- **Repository variables:** `AUTO_DOCS_APP_CLIENT_ID` (the App's client ID) and `AUTO_DOCS_APP_SLUG` (its URL
+  name; the gate uses `<slug>[bot]` to ignore the App's own pushes).
+- **Repository secret:** `AUTO_DOCS_APP_PRIVATE_KEY`. Only the safe-outputs job reads it; the agent never sees it.
+- **Signed commits:** gh-aw replays the agent's commits through GitHub's signed-commit API by default, so
+  branches that require signed commits accept them.
+
+### Setting it up
+
+1. Create a GitHub App (Settings → Developer settings → GitHub Apps), with no webhook, and the permissions above.
+2. Install it on this repository only.
+3. Generate a private key, then:
+
+   ```bash
+   gh variable set AUTO_DOCS_APP_CLIENT_ID --body "<client-id>"
+   gh variable set AUTO_DOCS_APP_SLUG --body "<app-slug>"
+   gh secret set AUTO_DOCS_APP_PRIVATE_KEY < <path-to-private-key.pem>
+   ```
+
+4. Create the `docs:generate` and `docs:skip` labels.
+5. Make sure Copilot is enabled for the organisation, so `copilot-requests: write` can bill inference to it.
+
+Until the App is configured, a run that reaches the safe outputs fails at token minting; nothing is pushed.
+
+
 
 ## Security
 
@@ -281,13 +262,13 @@ The safe-outputs job authenticates as a **dedicated GitHub App** (working name *
 
 ## Testing
 
-- `gh aw compile --strict` in `gh-aw-validate.yml` (extend its `paths` to `.github/workflows/*.md`).
-- A unit test for the gate's title and label logic, if it moves into a script (`scripts/auto-docs-gate.ts`)
-  rather than inline shell.
-- Dry runs with `workflow_dispatch` against past `feat` PRs (for example the realtime stream and webhook
-  monitoring PRs) and compare the output with the docs that were written by hand.
-- Dry runs against past `fix` PRs, including at least one that needed no docs change, to check the
-  "no changes needed" comment and that the agent doesn't invent docs for internal fixes.
+- Unit tests for the gate, context and guard scripts (`src/__tests__/auto-docs-*.test.ts`), including a check
+  that every page in `docs-map.yml` exists and that the guard's list matches the workflow's `allowed-files`.
+- `gh aw compile --strict --no-emit` for `.github/workflows/*.md` in `gh-aw-validate.yml`.
+- After the App is set up: label a few past `feat` PRs (for example the realtime stream and webhook monitoring
+  PRs, reopened as test branches) with `docs:generate` and compare the output with the docs written by hand.
+- The same with past `fix` PRs, including at least one that needed no docs change, to check the "no changes
+  needed" comment and that the agent doesn't invent docs for internal fixes.
 
 ## Decisions
 

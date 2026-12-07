@@ -290,6 +290,7 @@ See [Security](/docs/security) for detailed guidelines.
 
 **What to Expect**:
 - Automated CI checks (tests, linting, build)
+- Draft documentation from the auto-docs bot on `feat` and `fix` pull requests (see below)
 - Code review from maintainers
 - Possible requests for changes
 - Discussion and feedback
@@ -297,6 +298,23 @@ See [Security](/docs/security) for detailed guidelines.
 **Timeframe**:
 - Initial review: Usually within 3-5 days
 - Follow-up: Based on complexity
+
+**Auto-generated documentation**:
+
+When a pull request's title starts with `feat` or `fix`, an agentic workflow reads the change, drafts or
+updates the pages in `website/content/docs/`, and pushes them to your branch as a
+`docs(auto): … [auto-docs]` commit. It then posts one comment listing what it changed, or saying that no
+documentation changes were needed.
+
+- Review its pages like any other change, and edit them freely: later runs leave your edits alone.
+- Lines it was unsure of are marked `<!-- auto-docs: please check: … -->`.
+- Add the `docs:generate` label to run it on another type of pull request, or to run it again.
+- Add the `docs:skip` label to turn it off for your pull request.
+- It doesn't run on drafts or on pull requests from forks.
+
+::: callout tip "Pull the docs commit before pushing again"
+The bot commits to your branch. Run `git pull` before your next push, or your push will be rejected.
+:::
 
 **Getting Merged**:
 1. All CI checks must pass
