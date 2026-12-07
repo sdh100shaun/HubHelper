@@ -89,7 +89,7 @@ jobs:
         with:
           name: build-output
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ matrix.project }}
