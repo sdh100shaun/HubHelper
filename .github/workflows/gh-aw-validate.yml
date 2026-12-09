@@ -1,18 +1,23 @@
 name: gh-aw validate
 
-# Compiles the agentic workflows shipped in gh-aw/ in strict mode, without emitting
-# lock files, so a broken workflow can't reach a release.
+# Compiles the agentic workflows in strict mode, without emitting lock files: those shipped
+# in gh-aw/ (so a broken one can't reach a release) and this repository's own in
+# .github/workflows/*.md (such as auto-docs.md).
 
 on:
   push:
     branches: [main, claude/**]
     paths:
       - 'gh-aw/**'
+      - '.github/workflows/*.md'
+      - '.github/workflows/*.lock.yml'
       - '.github/workflows/gh-aw-validate.yml'
   pull_request:
     branches: [main]
     paths:
       - 'gh-aw/**'
+      - '.github/workflows/*.md'
+      - '.github/workflows/*.lock.yml'
       - '.github/workflows/gh-aw-validate.yml'
   workflow_dispatch:
 
@@ -40,3 +45,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh aw compile --dir gh-aw/workflows --strict --no-emit
+
+      - name: Compile repository workflows (strict)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh aw compile --strict --no-emit

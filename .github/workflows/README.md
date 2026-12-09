@@ -47,11 +47,42 @@ Publishes package to npm registry.
 ### 4. gh-aw Validate (`gh-aw-validate.yml`)
 
 Compiles the agentic workflows in `gh-aw/workflows/` with the pinned gh-aw CLI in strict mode (`--no-emit`), so
-a broken workflow can't be released.
+a broken workflow can't be released. It also compiles this repository's own agentic workflows
+(`.github/workflows/*.md`, such as `auto-docs.md`).
 
 **Triggers:**
-- Push to `main` or `claude/**`, and pull requests to `main`, when `gh-aw/**` changes
+- Push to `main` or `claude/**`, and pull requests to `main`, when `gh-aw/**` or `.github/workflows/*.md`
+  changes
 - Manual workflow dispatch
+
+### Auto-docs (`auto-docs.md`, `auto-docs-guard.yml`)
+
+`auto-docs.md` is a [GitHub Agentic Workflow](https://github.github.com/gh-aw/), compiled to
+`auto-docs.lock.yml` with `gh aw compile auto-docs --strict`. On `feat` and `fix` pull requests to `main`
+(and on any pull request labelled `docs:generate`), a Copilot agent drafts or updates the documentation in
+`website/content/docs/`, pushes it to the pull request branch as a `docs(auto): … [auto-docs]` commit, and
+posts one comment saying what it changed, or that nothing was needed. `docs:skip` turns it off for a pull
+request; drafts and forks are skipped. To run it by hand on a branch with an open pull request to `main`:
+
+```bash
+gh workflow run auto-docs.lock.yml -f branch=<branch>
+```
+
+- `scripts/auto-docs-gate.ts` decides whether the agent runs; `scripts/auto-docs-context.ts` gathers the
+  changed files, the candidate pages from `.github/docs-map.yml`, the diff and `--help` for every command.
+- Pushes and comments use the run's own `GITHUB_TOKEN`: no App or stored key. GitHub doesn't start workflows
+  for those pushes, so CI runs on the docs commit only after the author's next push, or a close and reopen.
+  Needs the `docs:generate` and `docs:skip` labels.
+- `auto-docs-guard.yml` checks, independently, that every `[auto-docs]` commit only changes
+  `website/content/docs/**`, `website/docmd.config.js` or `README.md`.
+
+After editing `auto-docs.md`, recompile and commit the lock file:
+
+```bash
+gh aw compile auto-docs --strict
+```
+
+See `docs/AUTO_DOCS_WORKFLOW_PLAN.md` for the design.
 
 ### 5. Regression Tests (`regression.yml`)
 
