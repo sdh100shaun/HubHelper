@@ -404,6 +404,14 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
    - Repository overrides of the policy (`enabled_repositories`) are not reported; findings are
      skipped when Actions is off for the whole organisation.
    - At most 200 distinct actions are checked per run; `analyze` reports any left unchecked.
+   - After the security review: uses are resolved with one walk per action (a dense or cyclic
+     graph of composite actions had made the per-path walk take hours); direct uses are taken from
+     each repository in turn; local actions and reusable workflows are followed; every gap (over 30
+     workflows, over 1 MB, unparseable, failed request) is reported; every release version on a
+     commit is checked for advisories; `uses:` refs and paths are limited to safe characters and the
+     console strips control characters; findings carry a `finding_subject` so each has its own
+     fingerprint (HH-GH-022 organisation findings too); only high or critical advisories raise the
+     severity.
 
 ## Open questions
 

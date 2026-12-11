@@ -21,7 +21,10 @@ export interface ActionReference {
 }
 
 // GitHub owner names are letters, digits and hyphens; repository names also allow `.` and `_`.
-const USES = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)((?:\/[^@\s]+)?)@([^\s@]+)$/;
+// Paths and refs are limited to the characters real ones use, so a reference cannot carry
+// terminal control sequences or Markdown into a report.
+const USES = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)((?:\/[A-Za-z0-9._-]+)*\/?)@([A-Za-z0-9._/+-]+)$/;
+const LOCAL = /^\.\/([A-Za-z0-9._/-]+)$/;
 const REUSABLE_WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
 const FULL_VERSION = /^v?(\d+\.\d+\.\d+)$/;
 
@@ -43,6 +46,26 @@ export function parseActionReference(uses: string): ActionReference | undefined 
     ref,
     isWorkflow: path !== undefined && REUSABLE_WORKFLOW.test(path),
   };
+}
+
+/**
+ * The repository-relative path of a local action or reusable workflow (`./.github/actions/x`),
+ * or undefined for anything else, including paths that leave the repository.
+ */
+export function parseLocalReference(uses: string): string | undefined {
+  const match = LOCAL.exec(uses.trim());
+  if (!match) return undefined;
+  const path = match[1].replace(/\/+$/, '');
+  const segments = path.split('/');
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    return undefined;
+  }
+  return path;
+}
+
+/** True for a reusable workflow path (`.github/workflows/x.yml`). */
+export function isReusableWorkflowPath(path: string): boolean {
+  return REUSABLE_WORKFLOW.test(path);
 }
 
 /** `owner/repo` or `owner/repo/path`; owner and repository are lower-cased, as GitHub ignores case. */
@@ -76,18 +99,29 @@ export function resolveVersion(
   ref: string,
   tags: readonly { name: string; sha: string }[]
 ): string | undefined {
+  return resolveVersions(ref, tags).at(-1);
+}
+
+/**
+ * Every release version a ref runs, lowest first. A commit can carry several release tags, and
+ * whoever controls the action's repository can add one; every one is checked for advisories, so a
+ * new, unaffected tag on a vulnerable commit does not hide the advisory.
+ */
+export function resolveVersions(
+  ref: string,
+  tags: readonly { name: string; sha: string }[]
+): string[] {
   const direct = fullVersion(ref);
-  if (direct) return direct;
+  if (direct) return [direct];
   const commit = isCommitSha(ref)
     ? ref.toLowerCase()
     : tags.find((tag) => tag.name === ref)?.sha.toLowerCase();
-  if (!commit) return undefined;
+  if (!commit) return [];
   const versions = tags
     .filter((tag) => tag.sha.toLowerCase() === commit)
     .map((tag) => fullVersion(tag.name))
     .filter((version): version is string => version !== undefined);
-  // The highest, in case a commit carries several release tags.
-  return versions.sort(compareVersions).at(-1);
+  return [...new Set(versions)].sort(compareVersions);
 }
 
 function compareVersions(a: string, b: string): number {
@@ -101,17 +135,19 @@ function compareVersions(a: string, b: string): number {
 
 /**
  * The `uses:` values of a composite action's steps. Other action types (JavaScript, Docker) use
- * no other actions, and invalid YAML gives none, so one bad file does not stop the scan.
+ * no other actions. Undefined when the file is not valid YAML, so the caller can report the gap.
  */
-export function compositeActionUses(content: string): string[] {
+export function compositeActionUses(content: string): string[] | undefined {
   let document: unknown;
   try {
     document = parseYaml(content);
   } catch {
-    return [];
+    return undefined;
   }
   const runs = (document as { runs?: { using?: unknown; steps?: unknown } } | null)?.runs;
-  if (runs?.using !== 'composite' || !Array.isArray(runs.steps)) return [];
+  // The runner does not mind the case of `using`.
+  const using = typeof runs?.using === 'string' ? runs.using.toLowerCase() : undefined;
+  if (using !== 'composite' || !Array.isArray(runs?.steps)) return [];
   return runs.steps
     .map((step) => (step as { uses?: unknown } | null)?.uses)
     .filter((uses): uses is string => typeof uses === 'string');

@@ -25,7 +25,8 @@ HubHelper only reads: it never changes the policy or a workflow.
 | `default` | medium | |
 | `strict` | high | Also reports a policy that allows every action from Marketplace verified creators |
 
-Findings for an action with known advisories for the version in use are always at least **high**.
+Findings for an action with a **high** or **critical** advisory for the version in use are always at least
+**high**.
 
 ## The Actions policy
 
@@ -41,29 +42,35 @@ These findings are reported against the organisation. They are not reported wher
 the whole organisation.
 
 ::: callout info "When the pinning setting is not available"
-Older GitHub Enterprise Server versions do not return the SHA pinning setting, and neither does the API when
-the token lacks permission. HubHelper then does not assess it, and says so when `analyze` runs. It does not
-fall back to checking pins itself.
+Older GitHub Enterprise Server versions do not return the SHA pinning setting. HubHelper then does not assess
+it, and says so when `analyze` runs. It does not fall back to checking pins itself. A token without
+organisation Administration read cannot read the policy at all; `analyze` then warns with the HTTP status.
 :::
-
-GitHub applies the policy's allowed-action patterns only to public repositories. Check the settings of private
-and internal repositories in the organisation's policy as well.
 
 ## The actions in use
 
 HubHelper reads the workflow files on the default branch of `<org>/.github` and of every active repository
 (at most 30 per repository), and finds every action and reusable workflow they name. It then follows
 composite actions and reusable workflows to find the actions they use, up to three levels deep by default.
+Local actions and reusable workflows (`./...`) are read from the same repository and followed too (at most
+20 per repository), so a remote action wrapped in a local one is still checked.
 
 Archived repositories, and repositories where Actions is turned off, are not read: their workflows do not
-run. Local actions (`./...`) and Docker images (`docker://...`) are not checked.
+run. Docker images (`docker://...`) are not checked.
+
+Anything HubHelper could not read is reported when `analyze` runs, never skipped silently: a repository with
+more than 30 workflow files, a file too large for the API (over 1 MB), a file it could not parse, or a
+request that failed. A file that does not parse may still run on GitHub, so treat those as unchecked.
+
+When more than 200 distinct actions are found, the first ones checked are taken from each repository in turn,
+so one repository naming many actions cannot use up the limit for the others.
 
 Each risky action gives one `action-supply-chain-risk` finding per repository that uses it. The `risks`
 detail lists what it failed:
 
 | Risk | Meaning | What to do |
 | --- | --- | --- |
-| `vulnerable` | The GitHub Advisory Database has an advisory for this action at the version in use. Severity is at least high. | Update to a fixed version. The `advisories` detail links to each advisory. |
+| `vulnerable` | The GitHub Advisory Database has an advisory for this action at the version in use. Severity is at least high when an advisory is high or critical. | Update to a fixed version. The `advisories` detail links to each advisory. |
 | `advisory-version-unknown` | The action has advisories, but HubHelper could not tell which version is in use (for example `@main`). | Pin to a release, then check again. |
 | `unreachable-sha` | The pinned commit is neither a release tag's commit nor on the action's default branch. A commit from a fork can be reached through the original repository, so it passes SHA pinning while running someone else's code. | Pin to a commit from a release of the action itself. |
 | `unmaintained` | The action's repository is archived or disabled, so it will not get security fixes. | Replace the action. |
@@ -76,11 +83,12 @@ composite actions or reusable workflows that pull it in, when it is not used dir
 Advisories apply to version ranges, so HubHelper needs the release a reference runs:
 
 - a full version tag (`@v4.2.2`) is that version;
-- a commit SHA, or a moving tag such as `@v4`, takes the version of a full release tag on the same commit;
+- a commit SHA, or a moving tag such as `@v4`, takes the version of every full release tag on the same commit;
 - anything else (a branch, or a commit with no release tag) has no version.
 
-Only the first 300 tags of each action repository are read. GitHub matches the version against each
-advisory's affected range.
+Every release version on the commit is checked (up to ten), so adding a newer tag to a vulnerable commit does
+not hide its advisory. Only the first 300 tags of each action repository are read. GitHub matches each
+version against each advisory's affected range.
 
 ### Limits of the commit check
 
@@ -132,10 +140,13 @@ your profile does not include HH-GH-023, none of these requests are made.
 ## Troubleshooting
 
 **`analyze` warns that the SHA pinning setting is not available.** Your GitHub Enterprise Server version does
-not offer it, or the token lacks organisation Administration read.
+not offer it.
+
+**`analyze` warns `organisation Actions policy: HTTP 403`.** The token lacks organisation Administration read.
 
 **`analyze` warns that repositories could not be fully scanned or actions could not be fully checked.** A
-request failed; the warning gives the HTTP status. Those repositories and actions may have risks that were
+request failed, a file was too large or could not be parsed, or a repository has more than 30 workflow files
+or 20 local actions. Those repositories and actions may have risks that were
 not reported. Check the token's access to the repository, or for a private action, to the action's
 repository.
 
@@ -148,6 +159,8 @@ only up to `max_depth`, and only if the token can read that repository.
 ## Limits
 
 - HubHelper reads workflow files on each repository's default branch only.
+- Each action's finding has its own fingerprint (`action:<name>@<ref>`) in JSON output, so a newly risky
+  action shows as a new finding.
 - It does not check whether a workflow is enabled or has run.
 - Polling `watch` uses the older analyser and does not run HH-GH-023. Use `analyze`.
 - For the SBOM workflow every repository runs through an organisation ruleset, see

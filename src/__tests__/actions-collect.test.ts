@@ -4,6 +4,7 @@ import {
   ACTIONS_CONTROL_ID,
   collectActionsData,
   describeActionsCollection,
+  MAX_LOCAL_FILES_PER_REPOSITORY,
   MAX_WORKFLOWS_PER_REPOSITORY,
 } from '../services/actions/collect.js';
 import type { ActionsSupplyChainSnapshot, Repository } from '../types/index.js';
@@ -175,7 +176,7 @@ describe('collectActionsData', () => {
     expect(snapshot.workflowsScanned).toBe(2);
     expect(snapshot.repositoriesNotScanned).toEqual([
       'acme/api: .github/workflows/ci.yml: HTTP 403',
-      'acme/broken: workflows: HTTP 500',
+      'acme/broken: .github/workflows: HTTP 500',
     ]);
     expect(snapshot.actions).toEqual([
       expect.objectContaining({
@@ -207,6 +208,138 @@ describe('collectActionsData', () => {
     );
     expect(calls.some((c) => c.params.repo === 'web')).toBe(false);
     expect(snapshot.workflowsScanned).toBe(0);
+  });
+});
+
+describe('collectActionsData gaps and local actions', () => {
+  const policy = {
+    [PERMISSIONS]: () => ({ allowed_actions: 'selected', sha_pinning_required: true }),
+  };
+  const actionRoutes = {
+    'GET /repos/{owner}/{repo}': () => ({ default_branch: 'main' }),
+    'GET /repos/{owner}/{repo}/tags': () => [],
+    'GET /advisories': () => [],
+  };
+
+  it('follows local actions and reusable workflows to the remote actions inside them', async () => {
+    const files: Record<string, string> = {
+      '.github/workflows/ci.yml':
+        'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n      - uses: ../escape\n  b:\n    uses: ./.github/workflows/build.yml\n',
+      '.github/actions/setup/action.yaml':
+        'runs:\n  using: composite\n  steps:\n    - uses: evil/hidden@v1.0.0\n    - uses: ./.github/actions/setup\n',
+      '.github/workflows/build.yml':
+        'on: workflow_call\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4.2.2\n',
+    };
+    const { octokit } = fakeOctokit({
+      ...policy,
+      ...actionRoutes,
+      [CONTENTS]: ({ repo: name, path }) => {
+        if (name !== 'api') throw httpError(404);
+        if (path === '.github/workflows') {
+          return [
+            { path: '.github/workflows/ci.yml', type: 'file' },
+            { path: '.github/workflows/build.yml', type: 'file' },
+          ];
+        }
+        const text = files[String(path)];
+        if (text === undefined) throw httpError(404);
+        return fileContent(text);
+      },
+    });
+    const snapshot = await collectActionsData(octokit, 'acme', [repo('api')], {});
+    expect(snapshot.workflowsScanned).toBe(2);
+    expect(snapshot.repositoriesNotScanned).toEqual([]);
+    const hidden = snapshot.actions.find((a) => a.action === 'evil/hidden');
+    expect(hidden?.usedIn).toEqual([
+      {
+        repository: 'acme/api',
+        workflow: '.github/workflows/ci.yml',
+        via: './.github/actions/setup',
+      },
+    ]);
+    expect(snapshot.actions.find((a) => a.action === 'actions/checkout')?.usedIn).toEqual(
+      expect.arrayContaining([
+        { repository: 'acme/api', workflow: '.github/workflows/build.yml' },
+        {
+          repository: 'acme/api',
+          workflow: '.github/workflows/ci.yml',
+          via: './.github/workflows/build.yml',
+        },
+      ])
+    );
+  });
+
+  it('does not follow local actions past the depth limit', async () => {
+    const { octokit, calls } = fakeOctokit({
+      ...policy,
+      [CONTENTS]: ({ repo: name, path }) => {
+        if (name !== 'api') throw httpError(404);
+        if (path === '.github/workflows')
+          return [{ path: '.github/workflows/ci.yml', type: 'file' }];
+        return fileContent('on: push\njobs:\n  a:\n    steps:\n      - uses: ./local\n');
+      },
+    });
+    await collectActionsData(octokit, 'acme', [repo('api')], { max_depth: 1 });
+    expect(calls.some((c) => String(c.params.path).startsWith('local'))).toBe(false);
+  });
+
+  it(`reports more than ${MAX_LOCAL_FILES_PER_REPOSITORY} local actions, and files over the workflow limit`, async () => {
+    const locals = Array.from({ length: MAX_LOCAL_FILES_PER_REPOSITORY + 2 }, (_, i) => `./l${i}`);
+    const listing = Array.from({ length: MAX_WORKFLOWS_PER_REPOSITORY + 1 }, (_, i) => ({
+      path: `.github/workflows/w${i}.yml`,
+      type: 'file',
+    }));
+    const { octokit } = fakeOctokit({
+      ...policy,
+      [CONTENTS]: ({ repo: name, path }) => {
+        if (name !== 'api') throw httpError(404);
+        if (path === '.github/workflows') return listing;
+        if (String(path).startsWith('.github/workflows/')) {
+          return fileContent(
+            `on: push\njobs:\n  a:\n    steps:\n${locals.map((u) => `      - uses: ${u}\n`).join('')}`
+          );
+        }
+        return fileContent('runs:\n  using: composite\n  steps: []\n');
+      },
+    });
+    const snapshot = await collectActionsData(octokit, 'acme', [repo('api')], {});
+    expect(snapshot.repositoriesNotScanned).toEqual([
+      `acme/api: ${MAX_WORKFLOWS_PER_REPOSITORY + 1} workflow files; only the first ${MAX_WORKFLOWS_PER_REPOSITORY} were read; ` +
+        `more than ${MAX_LOCAL_FILES_PER_REPOSITORY} local actions; the rest were not read`,
+    ]);
+  });
+
+  it('reports workflow and local files that are too large or do not parse', async () => {
+    const { octokit } = fakeOctokit({
+      ...policy,
+      [CONTENTS]: ({ repo: name, path }) => {
+        if (name !== 'api') throw httpError(404);
+        if (path === '.github/workflows') {
+          return [
+            { path: '.github/workflows/big.yml', type: 'file' },
+            { path: '.github/workflows/bad.yml', type: 'file' },
+            { path: '.github/workflows/ok.yml', type: 'file' },
+          ];
+        }
+        if (path === '.github/workflows/big.yml')
+          return { content: '', encoding: 'none', size: 2e6 };
+        if (path === '.github/workflows/bad.yml') return fileContent('jobs: [unclosed');
+        if (path === '.github/workflows/ok.yml') {
+          return fileContent(
+            'on: push\njobs:\n  a:\n    uses: ./.github/workflows/inner.yml\n  b:\n    steps:\n      - uses: ./act\n'
+          );
+        }
+        if (path === '.github/workflows/inner.yml') return fileContent('not: [valid');
+        if (path === 'act/action.yml') return fileContent('runs: [unclosed');
+        throw httpError(404);
+      },
+    });
+    const snapshot = await collectActionsData(octokit, 'acme', [repo('api')], {});
+    expect(snapshot.workflowsScanned).toBe(2);
+    expect(snapshot.repositoriesNotScanned).toEqual([
+      'acme/api: .github/workflows/big.yml: too large to read; .github/workflows/bad.yml: could not be parsed; ' +
+        '.github/workflows/inner.yml: could not be parsed; act/action.yml: could not be parsed',
+    ]);
   });
 });
 

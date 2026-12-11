@@ -132,6 +132,8 @@ export interface BranchProtectionSnapshot {
 }
 
 export interface SecurityIssueDetails {
+  /** What within the repository the finding is about, when other details do not say (fingerprint subject). */
+  finding_subject?: string;
   pr_number?: number;
   title?: string;
   url?: string;

@@ -49,6 +49,8 @@ export function getControlId(issueType: string): string {
 export function getFindingSubject(issue: SecurityIssue): string {
   const { details } = issue;
 
+  // Set by evaluators whose findings share a repository but not a subject.
+  if (typeof details.finding_subject === 'string') return details.finding_subject;
   if (typeof details.pr_number === 'number') return `pr:${details.pr_number}`;
   if (typeof details.contractor_login === 'string') {
     return `contractor:${details.contractor_login}`;

@@ -146,7 +146,12 @@ export class ActionsSupplyChainEvaluator extends BaseEvaluator {
 
   private actionIssues(usage: ActionUsage, severity: Severity): SecurityIssue[] {
     if (usage.risks.length === 0) return [];
-    const issueSeverity = usage.risks.includes('vulnerable') ? atLeast(severity, 'high') : severity;
+    // Raised only for a serious advisory, so a low-severity one does not page anyone.
+    const serious = usage.advisories.some(
+      (advisory) => advisory.severity === 'high' || advisory.severity === 'critical'
+    );
+    const issueSeverity =
+      usage.risks.includes('vulnerable') && serious ? atLeast(severity, 'high') : severity;
     const action = `${usage.action}@${usage.ref}`;
     const reasons = usage.risks.map((risk) => RISK_TEXT[risk]).join('; ');
 
@@ -158,6 +163,8 @@ export class ActionsSupplyChainEvaluator extends BaseEvaluator {
     return [...byRepository.entries()].map(([repository, uses]) =>
       this.issue('action-supply-chain-risk', issueSeverity, repository, {
         description: `${repository} uses ${action}, which ${reasons}`,
+        // One finding per action and ref, so each has its own fingerprint.
+        finding_subject: `action:${action}`,
         action: usage.action,
         ref: usage.ref,
         version: usage.version,
@@ -181,7 +188,7 @@ export class ActionsSupplyChainEvaluator extends BaseEvaluator {
       severity,
       repository,
       description,
-      details: rest,
+      details: { finding_subject: `policy:${type}`, ...rest },
       detected_at: new Date().toISOString(),
     };
   }

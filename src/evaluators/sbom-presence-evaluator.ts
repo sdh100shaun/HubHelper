@@ -333,7 +333,8 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
       severity,
       repository,
       description,
-      details: rest,
+      // Several organisation findings share a repository; the type tells them apart.
+      details: { finding_subject: `sbom:${type}`, ...rest },
       detected_at: new Date().toISOString(),
     };
   }

@@ -120,7 +120,11 @@ describe('ActionsSupplyChainEvaluator', () => {
     expect(issues).toEqual([
       expect.objectContaining({
         type: 'actions-policy-verified-creators',
-        details: { verified_allowed: true, patterns_allowed: ['acme/*'] },
+        details: {
+          finding_subject: 'policy:actions-policy-verified-creators',
+          verified_allowed: true,
+          patterns_allowed: ['acme/*'],
+        },
       }),
     ]);
   });
@@ -131,7 +135,7 @@ describe('ActionsSupplyChainEvaluator', () => {
         usage({
           ref: 'a'.repeat(40),
           risks: ['vulnerable', 'unreachable-sha'],
-          advisories: [{ ghsaId: 'GHSA-1' }],
+          advisories: [{ ghsaId: 'GHSA-1', severity: 'critical' }],
           usedIn: [
             { repository: 'acme/api', workflow: '.github/workflows/ci.yml' },
             {
@@ -153,10 +157,11 @@ describe('ActionsSupplyChainEvaluator', () => {
       type: 'action-supply-chain-risk',
       description: `acme/api uses acme/tool@${'a'.repeat(40)}, which has known advisories for the version in use; is pinned to a commit that is not in the action's own repository`,
       details: {
+        finding_subject: `action:acme/tool@${'a'.repeat(40)}`,
         action: 'acme/tool',
         version: '1.0.0',
         risks: ['vulnerable', 'unreachable-sha'],
-        advisories: [{ ghsaId: 'GHSA-1' }],
+        advisories: [{ ghsaId: 'GHSA-1', severity: 'critical' }],
         workflows: ['.github/workflows/ci.yml', '.github/workflows/release.yml'],
         via: ['acme/wrapper'],
       },
@@ -164,6 +169,17 @@ describe('ActionsSupplyChainEvaluator', () => {
 
     // A critical profile severity is not lowered.
     expect((await evaluate(data, DEFAULTS, 'critical')).issues[0].severity).toBe('critical');
+  });
+
+  it('keeps the control severity for advisories that are not high or critical', async () => {
+    const { issues } = await evaluate(
+      snapshot({
+        actions: [
+          usage({ risks: ['vulnerable'], advisories: [{ ghsaId: 'GHSA-2', severity: 'low' }] }),
+        ],
+      })
+    );
+    expect(issues.map((i) => i.severity)).toEqual(['medium']);
   });
 
   it('uses the control severity for risks other than known advisories', async () => {

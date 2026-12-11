@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import type { AnalysisResult, SecurityIssue } from '../types/index.js';
 import { isDebugMode } from '../utils/debug.js';
+import { terminalSafe } from '../utils/terminal-text.js';
 
 export class ConsoleReporter {
   printAnalysisResult(result: AnalysisResult, aiInsights?: string): void {
@@ -111,12 +112,18 @@ export class ConsoleReporter {
         console.log(
           `${
             chalk.gray(`  ${prefix} `) + severityColor(`[${issue.severity.toUpperCase()}]`)
-          } ${issue.description}`
+          } ${terminalSafe(issue.description)}`
         );
-        console.log(chalk.gray(`     Repository: ${issue.details.repo_name || issue.repository}`));
+        console.log(
+          chalk.gray(
+            `     Repository: ${terminalSafe(String(issue.details.repo_name || issue.repository))}`
+          )
+        );
 
         if (issue.details.url) {
-          console.log(chalk.gray('     URL: ') + chalk.cyan(issue.details.url));
+          console.log(
+            chalk.gray('     URL: ') + chalk.cyan(terminalSafe(String(issue.details.url)))
+          );
         }
       });
 
@@ -141,7 +148,7 @@ export class ConsoleReporter {
       typeIssues.slice(0, 5).forEach((issue, idx) => {
         const prefix = idx === Math.min(typeIssues.length, 5) - 1 ? '└─' : '├─';
         console.log(
-          `${chalk.gray(`  ${prefix} `) + chalk.magenta(`[${issue.severity.toUpperCase()}]`)} ${issue.description}`
+          `${chalk.gray(`  ${prefix} `) + chalk.magenta(`[${issue.severity.toUpperCase()}]`)} ${terminalSafe(issue.description)}`
         );
       });
       if (typeIssues.length > 5) {

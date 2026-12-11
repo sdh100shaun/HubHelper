@@ -739,7 +739,7 @@ controls:
         label: The Actions policy must require full commit SHA pinning
         description: >
           Not assessed where GitHub does not return the setting (older GitHub
-          Enterprise Server, or a token without permission).
+          Enterprise Server).
         type: boolean
         default: true
       - id: forbid_verified_creators_wildcard

@@ -268,9 +268,10 @@ describe('checkActionsInUse', () => {
     const deep = check(r, [source(workflow('acme/a@v1.0.0'))], 5);
     const { actions } = await deep.result;
     expect(actions.map((a) => a.action)).toEqual(['acme/a', 'acme/b']);
-    // a uses b, which uses a again: the cycle adds no new use.
+    // a uses b, which uses a again: a is used directly and through b.
     expect(actions[0].usedIn).toEqual([
       { repository: 'acme/api', workflow: '.github/workflows/ci.yml' },
+      { repository: 'acme/api', workflow: '.github/workflows/ci.yml', via: 'acme/b' },
     ]);
     expect(actions[1].usedIn).toEqual([
       { repository: 'acme/api', workflow: '.github/workflows/ci.yml', via: 'acme/a' },
@@ -298,6 +299,100 @@ describe('checkActionsInUse', () => {
     );
     expect(result.actions.map((a) => a.action)).toEqual(['a/one']);
     expect(result.actionsNotChecked).toBe(2);
+  });
+
+  it('resolves a dense graph of composite actions quickly (no walk per path)', async () => {
+    const n = 14;
+    const names = Array.from({ length: n }, (_, i) => `acme/acts/a${i}@main`);
+    const composite = fileContent(
+      `runs:\n  using: composite\n  steps:\n${names.map((u) => `    - uses: ${u}\n`).join('')}`
+    );
+    const started = Date.now();
+    const { result } = check(routes({ [CONTENTS]: () => composite }), [source(workflow(...names))]);
+    const { actions } = await result;
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(actions).toHaveLength(n);
+    // Used directly, and through each of the other actions.
+    expect(actions[0].usedIn).toHaveLength(n);
+  });
+
+  it('takes direct uses from each repository in turn, so one cannot use up the limit', async () => {
+    const fake = fakeOctokit(routes());
+    const flood = Array.from({ length: 10 }, (_, i) => `me/x@t${i}`);
+    const result = await checkActionsInUse(
+      fake.octokit,
+      [
+        source(workflow(...flood), 'acme/attacker'),
+        source(workflow('actions/checkout@v4'), 'acme/web'),
+      ],
+      { maxDepth: 1, maxActions: 3 }
+    );
+    expect(result.actions.map((a) => `${a.action}@${a.ref}`)).toEqual([
+      'me/x@t0',
+      'actions/checkout@v4',
+      'me/x@t1',
+    ]);
+    expect(result.actionsNotChecked).toBe(8);
+  });
+
+  it('checks every release version on the pinned commit, so an extra tag cannot hide an advisory', async () => {
+    const { fake, result } = check(
+      routes({
+        [TAGS]: () => [
+          { name: 'v1.0.0', commit: { sha: SHA } },
+          { name: 'v99.0.0', commit: { sha: SHA } },
+        ],
+      }),
+      [source(workflow(`acme/tool@${SHA}`))]
+    );
+    expect((await result).actions[0].version).toBe('99.0.0');
+    expect(fake.calls.find((c) => c.route === ADVISORIES)?.params.affects).toBe(
+      'acme/tool@1.0.0,acme/tool@99.0.0'
+    );
+  });
+
+  it('reports nested files that are too large or do not parse, rather than reading them as empty', async () => {
+    const { result } = check(
+      routes({
+        [CONTENTS]: ({ repo, path }) => {
+          if (repo === 'big' && path === 'action.yml') {
+            return { content: '', encoding: 'none', size: 5_000_000 };
+          }
+          if (repo === 'bad' && path === 'action.yml') return fileContent('[: not yaml');
+          if (repo === 'flow') return fileContent('not: [a workflow');
+          throw httpError(404);
+        },
+      }),
+      [
+        source(
+          workflow('acme/big@v1.0.0', 'acme/bad@v1.0.0', 'acme/flow/.github/workflows/x.yml@v1.0.0')
+        ),
+      ]
+    );
+    expect((await result).actions.map((a) => a.unavailable)).toEqual([
+      'action.yml: too large to read',
+      'action.yml: could not be parsed',
+      '.github/workflows/x.yml: could not be parsed',
+    ]);
+  });
+
+  it('records uses from local actions with the local action as the route', async () => {
+    const { result } = check(routes(), [
+      {
+        repository: 'acme/api',
+        workflow: '.github/workflows/ci.yml',
+        content: 'runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@v4\n',
+        kind: 'action',
+        via: './.github/actions/setup',
+      },
+    ]);
+    expect((await result).actions[0].usedIn).toEqual([
+      {
+        repository: 'acme/api',
+        workflow: '.github/workflows/ci.yml',
+        via: './.github/actions/setup',
+      },
+    ]);
   });
 
   it('ignores local actions, Docker images and files that are not workflows', async () => {

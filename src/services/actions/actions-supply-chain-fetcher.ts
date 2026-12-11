@@ -25,20 +25,35 @@ import {
   compositeActionUses,
   isShaRef,
   parseActionReference,
-  resolveVersion,
+  resolveVersions,
 } from './action-references.js';
+import { decodeFileContent } from './file-content.js';
 
 /** Unique actions checked per run; each costs a few requests. The rest are counted, not checked. */
 export const MAX_ACTIONS_CHECKED = 200;
 /** Pages of 100 tags read per action repository, to find the release a SHA belongs to. */
 export const MAX_TAG_PAGES = 3;
 const ACTION_CONCURRENCY = 4;
+/** Release versions on one commit checked for advisories (the highest ones). */
+const MAX_VERSIONS_CHECKED = 10;
 
-/** A workflow file already read, with where it came from. */
+/** A workflow file, or a local action it uses, already read, with where it came from. */
 export interface WorkflowSource {
   repository: string;
+  /** The workflow that runs it. */
   workflow: string;
   content: string;
+  /** `action` for a local composite action's `action.yml`; a workflow otherwise. */
+  kind?: 'workflow' | 'action';
+  /** The local action or reusable workflow (`./...`) that this file is, when not the workflow itself. */
+  via?: string;
+}
+
+/** The remote `uses:` values in a source file. */
+export function sourceUses(source: WorkflowSource): string[] {
+  return source.kind === 'action'
+    ? (compositeActionUses(source.content) ?? [])
+    : (parseWorkflow(source.content)?.uses ?? []);
 }
 
 export interface ActionCheckOptions {
@@ -150,12 +165,6 @@ class LookupCache {
   }
 }
 
-function decode(data: unknown): string | undefined {
-  const file = data as { content?: unknown; encoding?: unknown };
-  if (typeof file.content !== 'string') return undefined;
-  return Buffer.from(file.content, file.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8');
-}
-
 /** Read a file from an action's repository; undefined when it is not there. */
 async function readActionFile(
   octokit: Octokit,
@@ -170,7 +179,12 @@ async function readActionFile(
       path,
       ref: reference.ref,
     });
-    return decode(data);
+    const file = decodeFileContent(data);
+    if (file && 'tooLarge' in file) {
+      failures.push(`${path}: too large to read`);
+      return undefined;
+    }
+    return file?.text;
   } catch (error) {
     if (httpStatus(error) !== 404) failures.push(describeFailure(path, error));
     return undefined;
@@ -182,13 +196,20 @@ async function nestedUses(octokit: Octokit, entry: Entry): Promise<string[]> {
   const { reference, failures } = entry;
   if (reference.isWorkflow && reference.path) {
     const content = await readActionFile(octokit, reference, reference.path, failures);
-    return content === undefined ? [] : (parseWorkflow(content)?.uses ?? []);
+    if (content === undefined) return [];
+    const workflow = parseWorkflow(content);
+    // A file that does not parse may still run on GitHub: say so rather than read it as empty.
+    if (!workflow) failures.push(`${reference.path}: could not be parsed`);
+    return workflow?.uses ?? [];
   }
   const prefix = reference.path ? `${reference.path}/` : '';
   const content =
     (await readActionFile(octokit, reference, `${prefix}action.yml`, failures)) ??
     (await readActionFile(octokit, reference, `${prefix}action.yaml`, failures));
-  return content === undefined ? [] : compositeActionUses(content);
+  if (content === undefined) return [];
+  const uses = compositeActionUses(content);
+  if (!uses) failures.push(`${prefix}action.yml: could not be parsed`);
+  return uses ?? [];
 }
 
 /**
@@ -234,7 +255,8 @@ async function checkEntry(octokit: Octokit, cache: LookupCache, entry: Entry): P
   if (info.archived || info.disabled) entry.risks.push('unmaintained');
 
   const tags = await cache.tagList(reference.owner, reference.repo);
-  entry.version = resolveVersion(reference.ref, tags);
+  const versions = resolveVersions(reference.ref, tags).slice(-MAX_VERSIONS_CHECKED);
+  entry.version = versions.at(-1);
 
   if (isShaRef(reference)) {
     const own = await isOwnCommit(octokit, reference, info, tags, failures);
@@ -244,7 +266,10 @@ async function checkEntry(octokit: Octokit, cache: LookupCache, entry: Entry): P
   // Advisories name the repository, or for an action in a sub-directory, sometimes its path.
   const names = [`${reference.owner}/${reference.repo}`.toLowerCase()];
   if (reference.path && !reference.isWorkflow) names.push(actionName(reference));
-  const affects = names.map((name) => (entry.version ? `${name}@${entry.version}` : name));
+  const affects =
+    versions.length > 0
+      ? names.flatMap((name) => versions.map((version) => `${name}@${version}`))
+      : names;
   const advisories = await cache.advisoriesFor(affects);
   if ('failure' in advisories) {
     failures.push(advisories.failure);
@@ -261,34 +286,91 @@ async function checkEntry(octokit: Octokit, cache: LookupCache, entry: Entry): P
   }
 }
 
-function sameUse(a: ActionUse, b: ActionUse): boolean {
-  return a.repository === b.repository && a.workflow === b.workflow && a.via === b.via;
+function useKey(use: ActionUse): string {
+  return `${use.repository}\u0000${use.workflow}\u0000${use.via ?? ''}`;
 }
 
-/** Every place an action is used: directly, and through each action that pulls it in. */
-function usesOf(
-  key: string,
-  entries: Map<string, Entry>,
-  visiting = new Set<string>()
-): ActionUse[] {
-  const entry = entries.get(key);
-  if (!entry || visiting.has(key)) return [];
-  visiting.add(key);
-  const uses = [...entry.direct];
-  for (const parentKey of entry.parents) {
-    const parent = entries.get(parentKey);
-    if (!parent) continue;
-    for (const use of usesOf(parentKey, entries, visiting)) {
-      const nested = {
-        repository: use.repository,
-        workflow: use.workflow,
-        via: actionName(parent.reference),
-      };
-      if (!uses.some((existing) => sameUse(existing, nested))) uses.push(nested);
+function sameUse(a: ActionUse, b: ActionUse): boolean {
+  return useKey(a) === useKey(b);
+}
+
+/**
+ * Where an action is used: its direct uses, and for each action that pulls it in, the workflows
+ * that run that action or anything above it. Each action's set of workflows above it is found
+ * once, by a breadth-first walk with a visited set, so a dense or cyclic graph of composite
+ * actions costs at most actions × links, not one walk per path.
+ */
+function resolveUses(entries: Map<string, Entry>): Map<string, ActionUse[]> {
+  const above = new Map<string, { repository: string; workflow: string }[]>();
+  const workflowsAbove = (start: string) => {
+    const cached = above.get(start);
+    if (cached) return cached;
+    const seen = new Set<string>([start]);
+    const queue = [start];
+    const found = new Map<string, { repository: string; workflow: string }>();
+    while (queue.length > 0) {
+      const entry = entries.get(queue.shift() as string);
+      if (!entry) continue;
+      for (const use of entry.direct) {
+        found.set(`${use.repository}\u0000${use.workflow}`, {
+          repository: use.repository,
+          workflow: use.workflow,
+        });
+      }
+      for (const parent of entry.parents) {
+        if (!seen.has(parent)) {
+          seen.add(parent);
+          queue.push(parent);
+        }
+      }
+    }
+    const result = [...found.values()];
+    above.set(start, result);
+    return result;
+  };
+
+  const resolved = new Map<string, ActionUse[]>();
+  for (const [key, entry] of entries) {
+    const uses = new Map(entry.direct.map((use) => [useKey(use), use]));
+    for (const parentKey of entry.parents) {
+      const parent = entries.get(parentKey);
+      if (!parent) continue;
+      const via = actionName(parent.reference);
+      for (const { repository, workflow } of workflowsAbove(parentKey)) {
+        const use = { repository, workflow, via };
+        uses.set(useKey(use), use);
+      }
+    }
+    resolved.set(key, [...uses.values()]);
+  }
+  return resolved;
+}
+
+/**
+ * Direct uses in the order they are checked: one from each repository in turn, so a single
+ * repository naming many actions cannot use up the per-run limit before the others are seen.
+ */
+function interleaveDirectUses(
+  sources: readonly WorkflowSource[]
+): { uses: string; use: ActionUse }[] {
+  const byRepository = new Map<string, { uses: string; use: ActionUse }[]>();
+  for (const source of sources) {
+    const list = byRepository.get(source.repository) ?? [];
+    for (const uses of sourceUses(source)) {
+      const use: ActionUse = { repository: source.repository, workflow: source.workflow };
+      if (source.via) use.via = source.via;
+      list.push({ uses, use });
+    }
+    byRepository.set(source.repository, list);
+  }
+  const lists = [...byRepository.values()];
+  const ordered: { uses: string; use: ActionUse }[] = [];
+  for (let index = 0; lists.some((list) => index < list.length); index++) {
+    for (const list of lists) {
+      if (index < list.length) ordered.push(list[index]);
     }
   }
-  visiting.delete(key);
-  return uses;
+  return ordered;
 }
 
 /** Find every remote action the workflows use, follow nested actions, and check each one. */
@@ -340,11 +422,9 @@ export async function checkActionsInUse(
   };
 
   let level: Entry[] = [];
-  for (const source of sources) {
-    for (const uses of parseWorkflow(source.content)?.uses ?? []) {
-      const entry = add(uses, 1, { repository: source.repository, workflow: source.workflow });
-      if (entry) level.push(entry);
-    }
+  for (const { uses, use } of interleaveDirectUses(sources)) {
+    const entry = add(uses, 1, use);
+    if (entry) level.push(entry);
   }
 
   while (level.length > 0) {
@@ -362,12 +442,13 @@ export async function checkActionsInUse(
     level = next;
   }
 
+  const uses = resolveUses(entries);
   const actions = [...entries.entries()].map(([key, entry]) => {
     const usage: ActionUsage = {
       action: actionName(entry.reference),
       ref: entry.reference.ref,
       version: entry.version,
-      usedIn: usesOf(key, entries),
+      usedIn: uses.get(key) ?? [],
       risks: entry.risks,
       advisories: entry.advisories,
     };

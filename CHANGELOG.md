@@ -29,7 +29,8 @@ All notable changes to HubHelper are recorded here. The format follows
   It checks that the organisation's Actions policy restricts which actions may run and requires full commit SHA
   pinning (strict also rejects allowing every Marketplace verified creator), without repeating the policy's own
   checks. It then reads the workflows of `<org>/.github` and every active repository, follows composite actions
-  and reusable workflows, and reports actions with known advisories for the version in use (at least high),
+  and reusable workflows (local ones too), and reports actions with known advisories for the version in use
+  (at least high for a high or critical advisory),
   actions pinned to a commit that is not in their own repository, and actions from archived repositories.
   Read-only. See the
   [Actions Supply Chain guide](https://sdh100shaun.github.io/HubHelper/docs/features/actions-supply-chain/).
