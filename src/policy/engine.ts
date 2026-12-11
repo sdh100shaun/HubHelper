@@ -96,6 +96,7 @@ export class PolicyEngine {
       orgMembers,
       copilot,
       sbomOrg: orgData.sbomOrg,
+      actionsSupplyChain: orgData.actionsSupplyChain,
     };
 
     const allIssues: SecurityIssue[] = [];

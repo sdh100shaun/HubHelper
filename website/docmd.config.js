@@ -73,6 +73,7 @@ export default {
             { text: 'AI Integration', url: '/docs/features/ai-integration/' },
             { text: 'Policy Standards', url: '/docs/features/policy-standards/' },
             { text: 'SBOM Coverage', url: '/docs/features/sbom/' },
+            { text: 'Actions Supply Chain', url: '/docs/features/actions-supply-chain/' },
           ],
         },
         {
@@ -116,6 +117,7 @@ export default {
         { title: 'Copilot Insights', path: '/docs/features/copilot-insights/' },
         { title: 'Webhook Org Monitoring', path: '/docs/features/webhook-monitoring/' },
         { title: 'SBOM Coverage', path: '/docs/features/sbom/' },
+        { title: 'Actions Supply Chain', path: '/docs/features/actions-supply-chain/' },
         {
           title: 'Policy Standards & Compliance Frameworks',
           path: '/docs/features/policy-standards/',

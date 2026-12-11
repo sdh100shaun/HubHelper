@@ -370,6 +370,13 @@ produce a Software Bill of Materials, ideally through an organisation ruleset th
 are in `templates/org-github/`; see the
 [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
 
+They also include **HH-GH-023 Actions policy and actions in use**: the organisation's Actions policy must restrict
+which actions may run and require SHA pinning, and the actions workflows use must be free of known advisories,
+pinned to commits from their own repository, and maintained. HubHelper checks the policy's settings rather than
+keeping its own allow-list. It reads every active repository's workflow files, so on a large organisation set
+`scan_repository_workflows: false` to check only `<org>/.github`; see the
+[Actions Supply Chain guide](https://sdh100shaun.github.io/HubHelper/docs/features/actions-supply-chain/).
+
 The `default` and `strict` profiles are bundled with the npm package, so `--profile default` and `--profile strict` work from any directory. If the
 current directory has its own `policies/default.yaml` or `policies/strict.yaml`, that copy is used instead.
 

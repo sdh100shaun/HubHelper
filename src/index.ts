@@ -17,6 +17,11 @@ import { HTMLReporter } from './reporters/html-reporter.js';
 import { JSONReporter } from './reporters/json-reporter.js';
 import { MarkdownReporter } from './reporters/markdown-reporter.js';
 import { SarifReporter } from './reporters/sarif-reporter.js';
+import {
+  ACTIONS_CONTROL_ID,
+  collectActionsData,
+  describeActionsCollection,
+} from './services/actions/collect.js';
 import { AIExplainerService } from './services/ai-explainer.js';
 import type { AIModel } from './services/copilot-ai-client.js';
 import { CopilotService } from './services/copilot-service.js';
@@ -27,7 +32,12 @@ import { RealtimeOrchestrator } from './services/realtime-orchestrator.js';
 import { collectSbomData, SBOM_CONTROL_ID } from './services/sbom/collect.js';
 import { WatchOrchestrator } from './services/watch-orchestrator.js';
 import { WebhookWatchRunner } from './services/webhook-watch.js';
-import type { AnalysisResult, SbomOrgSnapshot, StreamConfig } from './types/index.js';
+import type {
+  ActionsSupplyChainSnapshot,
+  AnalysisResult,
+  SbomOrgSnapshot,
+  StreamConfig,
+} from './types/index.js';
 import type { WatchConfig } from './types/watch.js';
 import { formatError, setDebugMode } from './utils/debug.js';
 import {
@@ -275,6 +285,26 @@ program
         }
       }
 
+      // HH-GH-023: the Actions policy and the actions in use, only when the profile runs it.
+      let actionsSupplyChain: ActionsSupplyChainSnapshot | undefined;
+      const actionsParameters = policyEngine?.getControlParameters(ACTIONS_CONTROL_ID);
+      if (actionsParameters) {
+        spinner.start('Checking Actions policy and actions in use...');
+        try {
+          actionsSupplyChain = await collectActionsData(
+            fetcher.getClient(),
+            org,
+            repositories,
+            actionsParameters
+          );
+          const status = describeActionsCollection(actionsSupplyChain);
+          if (status.warning) spinner.warn(status.message);
+          else spinner.succeed(status.message);
+        } catch (error) {
+          spinner.warn(`Could not check Actions: ${formatError(error)}`);
+        }
+      }
+
       spinner.start('Fetching pull requests...');
       const pullRequests = await fetcher.getRecentPullRequests(days);
       spinner.succeed(`Fetched ${pullRequests.length} pull requests`);
@@ -306,7 +336,7 @@ program
           workflowRuns,
           orgMembers,
           undefined,
-          { sbomOrg }
+          { sbomOrg, actionsSupplyChain }
         );
         spinner.succeed('Policy-driven analysis complete');
 

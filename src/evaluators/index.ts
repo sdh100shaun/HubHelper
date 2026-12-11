@@ -10,6 +10,7 @@ export {
   ActionFailureEvaluator,
   RepeatedActionFailureEvaluator,
 } from './action-failure-evaluator.js';
+export { ActionsSupplyChainEvaluator } from './actions-supply-chain-evaluator.js';
 export { BaseEvaluator } from './base-evaluator.js';
 export { ContractorRepoAccessEvaluator } from './contractor-repo-access-evaluator.js';
 export {
@@ -43,6 +44,7 @@ import './disabled-actions-evaluator.js';
 import './disabled-workflow-evaluator.js';
 import './paused-workflow-evaluator.js';
 import './sbom-presence-evaluator.js';
+import './actions-supply-chain-evaluator.js';
 import './security-pr-classifier.js';
 import './security-pr-volume-evaluator.js';
 import './self-merge-evaluator.js';

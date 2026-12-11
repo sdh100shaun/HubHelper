@@ -291,5 +291,5 @@ each step's `uses` or `run`. If you use another generator, add a matching entry 
 
 - Polling `watch` uses the older analyser and does not run HH-GH-022. Use `analyze`.
 - HH-GH-022 checks that an SBOM is produced, not that it is complete or current.
-- Actions supply-chain checks (which actions the organisation allows, and SHA pinning) belong to the planned
-  control HH-GH-023.
+- Which actions the organisation allows, SHA pinning, and the safety of the actions the SBOM workflow uses
+  are checked by [HH-GH-023](/docs/features/actions-supply-chain/).

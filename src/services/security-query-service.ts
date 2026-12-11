@@ -10,6 +10,7 @@
 import type { MCPHTTPServerConfig } from '@github/copilot-sdk';
 import { approveAll, CopilotClient, defineTool } from '@github/copilot-sdk';
 import {
+  ACTIONS_ISSUE_CONTROL_IDS,
   type AnalysisResult,
   COPILOT_ISSUE_CONTROL_IDS,
   SBOM_ISSUE_CONTROL_IDS,
@@ -237,6 +238,7 @@ export class SecurityQueryService {
                 'contractor-repo-access',
                 'default-branch-unprotected',
                 ...Object.keys(SBOM_ISSUE_CONTROL_IDS),
+                ...Object.keys(ACTIONS_ISSUE_CONTROL_IDS),
                 ...Object.keys(COPILOT_ISSUE_CONTROL_IDS),
               ],
               description: 'Issue type to filter by.',

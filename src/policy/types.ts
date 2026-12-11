@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import type { CopilotUsageModel } from '../services/copilot/model.js';
 import type {
+  ActionsSupplyChainSnapshot,
   PullRequest,
   Repository,
   SbomOrgSnapshot,
@@ -47,6 +48,7 @@ export const DetectorTypeSchema = z.enum([
   'contractor-repo-access',
   'default-branch-protection',
   'sbom-presence',
+  'actions-supply-chain',
   'copilot-idle-seat',
   'copilot-public-code-matching',
   'copilot-unapproved-model',
@@ -256,11 +258,14 @@ export interface EvaluationContext {
   copilot?: CopilotUsageModel;
   /** Organisation-wide SBOM setup for HH-GH-022; only collected when that control runs. */
   sbomOrg?: SbomOrgSnapshot;
+  /** Actions policy and actions in use for HH-GH-023; only collected when that control runs. */
+  actionsSupplyChain?: ActionsSupplyChainSnapshot;
 }
 
 /** Organisation-level data that some controls need, collected once per run. */
 export interface OrgEvaluationData {
   sbomOrg?: SbomOrgSnapshot;
+  actionsSupplyChain?: ActionsSupplyChainSnapshot;
 }
 
 export interface EvaluationResult {

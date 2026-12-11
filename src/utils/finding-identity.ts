@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import {
+  ACTIONS_ISSUE_CONTROL_IDS,
   COPILOT_ISSUE_CONTROL_IDS,
   SBOM_ISSUE_CONTROL_IDS,
   type SecurityIssue,
@@ -26,6 +27,7 @@ const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   'contractor-repo-access': 'HH-GH-010',
   'default-branch-unprotected': 'HH-GH-021',
   ...SBOM_ISSUE_CONTROL_IDS,
+  ...ACTIONS_ISSUE_CONTROL_IDS,
   ...COPILOT_ISSUE_CONTROL_IDS,
 };
 

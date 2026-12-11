@@ -27,6 +27,7 @@ controls:
     - HH-GH-012
     - HH-GH-015
     - HH-GH-022
+    - HH-GH-023
 
   # Tailor controls for stricter enforcement
   tailoring:
@@ -36,6 +37,12 @@ controls:
       parameter-values:
         detection_sources:
           - org-ruleset
+
+    # List the actions you allow rather than trusting every verified creator
+    - control-id: HH-GH-023
+      severity: high
+      parameter-values:
+        forbid_verified_creators_wildcard: true
 
     # All self-merges are high severity
     - control-id: HH-GH-001

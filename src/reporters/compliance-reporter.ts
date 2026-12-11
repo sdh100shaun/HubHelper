@@ -10,6 +10,7 @@
 import * as fs from 'node:fs';
 import type { PolicyEngineResult } from '../policy/engine.js';
 import {
+  ACTIONS_ISSUE_CONTROL_IDS,
   COPILOT_ISSUE_CONTROL_IDS,
   SBOM_ISSUE_CONTROL_IDS,
   type SecurityIssue,
@@ -367,6 +368,8 @@ export class ComplianceReporter {
       'contractor-repo-access': 'HH-GH-010',
       'default-branch-unprotected': 'HH-GH-021',
       ...SBOM_ISSUE_CONTROL_IDS,
+      ...ACTIONS_ISSUE_CONTROL_IDS,
+      ...ACTIONS_ISSUE_CONTROL_IDS,
       ...COPILOT_ISSUE_CONTROL_IDS,
     };
 

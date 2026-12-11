@@ -25,6 +25,14 @@ All notable changes to HubHelper are recorded here. The format follows
   low-severity `sbom-not-assessed` finding.
   Read-only; `analyze` makes these extra requests only when the profile includes the control. See the
   [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
+- **HH-GH-023 Actions policy and actions in use** control, in the `default` (medium) and `strict` (high) profiles.
+  It checks that the organisation's Actions policy restricts which actions may run and requires full commit SHA
+  pinning (strict also rejects allowing every Marketplace verified creator), without repeating the policy's own
+  checks. It then reads the workflows of `<org>/.github` and every active repository, follows composite actions
+  and reusable workflows, and reports actions with known advisories for the version in use (at least high),
+  actions pinned to a commit that is not in their own repository, and actions from archived repositories.
+  Read-only. See the
+  [Actions Supply Chain guide](https://sdh100shaun.github.io/HubHelper/docs/features/actions-supply-chain/).
 - `templates/org-github/`: an SBOM workflow (dependency graph export, actions pinned by SHA), a workflow
   template and an example organisation ruleset in evaluate mode.
 - **HH-GH-021 Default branch protection** control: the default branch must require reviewed pull requests and

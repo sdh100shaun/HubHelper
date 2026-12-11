@@ -186,6 +186,86 @@ export type SbomIssueType =
   | 'sbom-org-workflow-inaccessible'
   | 'sbom-not-assessed';
 
+/** The organisation's Actions policy, as HH-GH-023 reads it. */
+export interface ActionsPolicySnapshot {
+  enabledRepositories?: 'all' | 'none' | 'selected';
+  allowedActions?: 'all' | 'local_only' | 'selected';
+  /** Undefined when GitHub does not return the setting (older GHES, or no permission). */
+  shaPinningRequired?: boolean;
+  /** Read only when `allowedActions` is `selected`. */
+  selectedActions?: {
+    githubOwnedAllowed?: boolean;
+    verifiedAllowed?: boolean;
+    patternsAllowed: string[];
+  };
+  /** Why the policy could not be read (HTTP status only). */
+  unavailable?: string;
+}
+
+/** A check an action in use failed. */
+export type ActionRisk =
+  | 'vulnerable'
+  | 'advisory-version-unknown'
+  | 'unreachable-sha'
+  | 'unmaintained';
+
+export interface ActionAdvisory {
+  ghsaId: string;
+  severity?: string;
+  summary?: string;
+  url?: string;
+}
+
+/** Where an action is used: a workflow in a repository, directly or through other actions. */
+export interface ActionUse {
+  repository: string;
+  workflow: string;
+  /** The composite action or reusable workflow that pulls it in, when not used directly. */
+  via?: string;
+}
+
+/** One action at one ref, with where it is used and what HubHelper found. */
+export interface ActionUsage {
+  /** `owner/repo` or `owner/repo/path`. */
+  action: string;
+  ref: string;
+  /** Release version the ref resolves to, when HubHelper could tell. */
+  version?: string;
+  usedIn: ActionUse[];
+  risks: ActionRisk[];
+  advisories: ActionAdvisory[];
+  /** Why a check could not be made (HTTP status only). */
+  unavailable?: string;
+}
+
+/** HH-GH-023 data, collected once per run. */
+export interface ActionsSupplyChainSnapshot {
+  org: string;
+  policy: ActionsPolicySnapshot;
+  /** Every action found, risky or not. */
+  actions: ActionUsage[];
+  workflowsScanned: number;
+  /** Actions found beyond the per-run limit, which were not checked. */
+  actionsNotChecked: number;
+  /** Repositories whose workflows could not be listed or read, with the HTTP status. */
+  repositoriesNotScanned: string[];
+}
+
+/** HH-GH-023 issue types. */
+export type ActionsIssueType =
+  | 'actions-policy-unrestricted'
+  | 'actions-policy-pinning-not-required'
+  | 'actions-policy-verified-creators'
+  | 'action-supply-chain-risk';
+
+/** Control ID for each Actions supply-chain issue type. */
+export const ACTIONS_ISSUE_CONTROL_IDS: Record<ActionsIssueType, string> = {
+  'actions-policy-unrestricted': 'HH-GH-023',
+  'actions-policy-pinning-not-required': 'HH-GH-023',
+  'actions-policy-verified-creators': 'HH-GH-023',
+  'action-supply-chain-risk': 'HH-GH-023',
+};
+
 /** Control ID for each SBOM issue type. */
 export const SBOM_ISSUE_CONTROL_IDS: Record<SbomIssueType, string> = {
   'sbom-missing': 'HH-GH-022',
@@ -226,6 +306,7 @@ export interface SecurityIssue {
     | 'contractor-repo-access'
     | 'default-branch-unprotected'
     | SbomIssueType
+    | ActionsIssueType
     | CopilotIssueType;
   severity: 'low' | 'medium' | 'high' | 'critical';
   repository: string;

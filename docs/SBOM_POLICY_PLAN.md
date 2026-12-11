@@ -391,7 +391,19 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
    evidence; repository workflows must run on a recurring event; profile glob patterns are limited;
    every branch-pinned ruleset is reported.
 3. **`feat(policy): add HH-GH-023 Actions policy and supply-chain control`**: policy fetcher,
-   additional checks, evaluator, guide.
+   additional checks, evaluator, guide. **Done.** Differences from the design above:
+   - Workflow files are read by HH-GH-023's own collection (`src/services/actions/`), not reused
+     from HH-GH-022, which stops at the first SBOM evidence and so does not read every workflow.
+     All workflows of `<org>/.github` are checked, not only the SBOM workflow.
+   - Advisory matching is left to GitHub (`affects=<action>@<version>`); the version comes from a
+     full release tag on the pinned commit. Advisories with no resolvable version are reported as
+     `advisory-version-unknown` at the control's severity.
+   - A SHA counts as the action's own when a release tag (first 300 tags) points to it or it is in
+     the default branch's history (compare API). Releases from other branches without a tag in the
+     first 300 can be false positives; the guide says so.
+   - Repository overrides of the policy (`enabled_repositories`) are not reported; findings are
+     skipped when Actions is off for the whole organisation.
+   - At most 200 distinct actions are checked per run; `analyze` reports any left unchecked.
 
 ## Open questions
 

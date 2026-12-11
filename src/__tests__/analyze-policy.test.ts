@@ -102,6 +102,39 @@ describe('PolicyEngine.getControlParameters', () => {
   });
 });
 
+describe('HH-GH-023 in the bundled profiles', () => {
+  it('runs in both, with strict forbidding the verified-creator wildcard at high severity', async () => {
+    const expected = { default: ['medium', false], strict: ['high', true] } as const;
+    for (const [profile, [severity, forbid]] of Object.entries(expected)) {
+      const engine = new PolicyEngine();
+      await engine.loadPolicy(join(BUNDLED_DIR, `${profile}.yaml`));
+      expect(engine.getControlParameters('HH-GH-023')).toMatchObject({
+        forbid_verified_creators_wildcard: forbid,
+        scan_repository_workflows: true,
+        max_depth: 3,
+      });
+      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-023');
+      expect(control?.severity).toBe(severity);
+    }
+  });
+
+  it('passes collected Actions data to the evaluator', async () => {
+    const engine = new PolicyEngine();
+    await engine.loadPolicy(join(BUNDLED_DIR, 'default.yaml'));
+    const result = await engine.evaluate([], [], [], [], undefined, {
+      actionsSupplyChain: {
+        org: 'acme',
+        policy: { allowedActions: 'all', shaPinningRequired: true },
+        actions: [],
+        workflowsScanned: 0,
+        actionsNotChecked: 0,
+        repositoriesNotScanned: [],
+      },
+    });
+    expect(result.issues.map((i) => i.type)).toContain('actions-policy-unrestricted');
+  });
+});
+
 describe('loadAnalysisPolicy', () => {
   it('loads the default profile when none is given', async () => {
     const { engine, profilePath } = await loadAnalysisPolicy(undefined, {

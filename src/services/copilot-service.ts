@@ -322,6 +322,14 @@ ${snippetSection}`;
         `${i.description}. The shared SBOM workflow runs in every repository, so its own repository must be protected against unreviewed changes.`,
       'sbom-org-workflow-inaccessible': (i) =>
         `${i.description}. Allow access from repositories in the organisation so the ruleset can run it.`,
+      'actions-policy-unrestricted': (i) =>
+        `${i.description}. Restrict the organisation's Actions policy to selected actions so that only reviewed actions can run.`,
+      'actions-policy-pinning-not-required': (i) =>
+        `${i.description}. Turn on "Require actions to be pinned to a full-length commit SHA" so that a moved tag cannot change what runs.`,
+      'actions-policy-verified-creators': (i) =>
+        `${i.description}. Verified creators are vetted as publishers, not per action; list the actions you need instead.`,
+      'action-supply-chain-risk': (i) =>
+        `${i.description}. Update or replace the action, and pin it to a commit from its own repository.`,
       'sbom-not-assessed': (i) =>
         `${i.description}. HubHelper could not finish checking this repository, so it is neither passed nor reported as missing an SBOM; check the token's access and run again.`,
       'copilot-idle-seat': (i) =>

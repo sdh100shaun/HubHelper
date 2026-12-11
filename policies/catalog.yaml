@@ -719,3 +719,48 @@ controls:
       CIS-Controls:
         - "2.1" # Establish and Maintain a Software Inventory
         - "16.4" # Establish and Manage an Inventory of Third-Party Software Components
+
+  - id: HH-GH-023
+    statement: >
+      The organisation's Actions policy SHOULD restrict which actions and
+      reusable workflows may run and require them to be pinned to a full commit
+      SHA, and the actions in use SHOULD be free of known advisories, pinned to
+      commits from their own repository, and maintained.
+    family: Supply Chain
+    evaluator:
+      kind: github.workflow
+      detector: actions-supply-chain
+    parameter:
+      - id: require_restricted_actions
+        label: The Actions policy must not allow every action
+        type: boolean
+        default: true
+      - id: require_sha_pinning_policy
+        label: The Actions policy must require full commit SHA pinning
+        description: >
+          Not assessed where GitHub does not return the setting (older GitHub
+          Enterprise Server, or a token without permission).
+        type: boolean
+        default: true
+      - id: forbid_verified_creators_wildcard
+        label: The Actions policy must not allow every Marketplace verified creator
+        type: boolean
+        default: false
+      - id: scan_repository_workflows
+        label: Check actions used by every active repository, not only <org>/.github
+        type: boolean
+        default: true
+      - id: max_depth
+        label: Levels of composite actions and reusable workflows to follow (1 to 5)
+        type: number
+        default: 3
+    default-severity: medium
+    mappings:
+      NIST-800-53:
+        - SR-3 # Supply Chain Controls and Processes
+        - SR-5 # Acquisition Strategies, Tools, and Methods
+        - SA-9 # External System Services
+        - CM-7 # Least Functionality
+      CIS-Controls:
+        - "2.5" # Allowlist Authorized Software
+        - "16.4" # Establish and Manage an Inventory of Third-Party Software Components

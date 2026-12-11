@@ -423,7 +423,7 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `engine.ts` — Orchestrates policy evaluation; `includesControl(id)` tells callers whether a control will run,
     so data only one control needs is fetched only when that control is in the profile;
     `getControlParameters(id)` gives its resolved parameters. `evaluate(...)` takes an optional last
-    `OrgEvaluationData` argument for organisation-level data (`sbomOrg`)
+    `OrgEvaluationData` argument for organisation-level data (`sbomOrg`, `actionsSupplyChain`)
   - `loader.ts` — Parses and validates YAML policies; `resolveCatalogPath` only allows a `.yaml`/`.yml` catalogue
     inside the profile's directory or the working directory (symlinks resolved)
   - `resolver.ts` — Resolves controls with tailoring
@@ -444,6 +444,8 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
     `branchProtectionGaps`, reused for `<org>/.github`)
   - `sbom-presence-evaluator.ts` — HH-GH-022: SBOM generated or present (org ruleset, committed file, release
     asset or repository workflow); organisation findings come from `context.sbomOrg`
+  - `actions-supply-chain-evaluator.ts` — HH-GH-023: Actions policy settings (restricted, SHA pinning
+    required) and risky actions in use; data from `context.actionsSupplyChain`
 
 - **reporters/** — Output formatters
   - `console-reporter.ts` — Terminal output (chalk/ora)
@@ -469,6 +471,12 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
     failures record the HTTP status only; a repository that could not be read and has no evidence gets a low
     `sbom-not-assessed` finding. Evidence is written by repository authors, so it is checked, not trusted:
     committed files are read, only checked organisation rulesets count, and profile globs are limited
+  - `actions/` — HH-GH-023 data: `collect.ts` (`collectActionsData`, called by `analyze` only when the control is
+    in the profile; `describeActionsCollection` gives its status line), `actions-policy-fetcher.ts` (organisation
+    Actions policy), `actions-supply-chain-fetcher.ts` (follows composite actions and reusable workflows; checks
+    advisories, own-repository SHAs and archived repositories, cached per run, capped at 200 actions),
+    `action-references.ts` (pure `uses:` and version parsing). HubHelper checks the Actions policy's settings
+    and never keeps its own allow-list or pinning check
   - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
     timeout), alert building, relay client and SigV4 presigner, and `compliance-verdict.ts`, which
     re-runs the policy engine on the changed repository (HH-GH-021 only; other controls are not assessed)

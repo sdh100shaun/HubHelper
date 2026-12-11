@@ -76,6 +76,7 @@ Every HubHelper control and its framework mappings:
 | HH-GH-008 | Single Action Failures | SI-4 | 8.2 |
 | HH-GH-009 | Security PR Volume | SI-2 | 7.2 |
 | HH-GH-022 | SBOM Generated or Present ([guide](/docs/features/sbom/)) | CM-8, SR-4, SA-8 | 2.1, 16.4 |
+| HH-GH-023 | Actions Policy and Actions in Use ([guide](/docs/features/actions-supply-chain/)) | SR-3, SR-5, SA-9, CM-7 | 2.5, 16.4 |
 
 ---
 
