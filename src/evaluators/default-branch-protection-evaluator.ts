@@ -39,7 +39,11 @@ export class DefaultBranchProtectionEvaluator extends BaseEvaluator {
 
     for (const repo of assessed) {
       const protection = repo.branch_protection as BranchProtectionSnapshot;
-      const gaps = this.gaps(protection, minApprovals, requireForcePushBlock, requireDeletionBlock);
+      const gaps = branchProtectionGaps(protection, {
+        minApprovals,
+        requireForcePushBlock,
+        requireDeletionBlock,
+      });
       if (gaps.length === 0) continue;
 
       issues.push({
@@ -81,25 +85,36 @@ export class DefaultBranchProtectionEvaluator extends BaseEvaluator {
     this.getBooleanParam(parameters, 'require_force_push_block', false);
     this.getBooleanParam(parameters, 'require_deletion_block', false);
   }
+}
 
-  private gaps(
-    protection: BranchProtectionSnapshot,
-    minApprovals: number,
-    requireForcePushBlock: boolean,
-    requireDeletionBlock: boolean
-  ): string[] {
-    if (!protection.protected) return ['not protected'];
+export interface BranchProtectionRequirements {
+  minApprovals: number;
+  requireForcePushBlock: boolean;
+  requireDeletionBlock: boolean;
+}
 
-    const gaps: string[] = [];
-    if (minApprovals > 0 && !protection.pullRequestRequired) {
-      gaps.push('pull requests are not required');
-    } else if (protection.requiredApprovals < minApprovals) {
-      gaps.push(
-        `requires ${protection.requiredApprovals} approval(s), policy needs ${minApprovals}`
-      );
-    }
-    if (requireForcePushBlock && !protection.forcePushesBlocked) gaps.push('force pushes allowed');
-    if (requireDeletionBlock && !protection.deletionsBlocked) gaps.push('deletion allowed');
-    return gaps;
+/** HH-GH-021's default requirements, also used for `<org>/.github` by HH-GH-022. */
+export const DEFAULT_BRANCH_PROTECTION_REQUIREMENTS: BranchProtectionRequirements = {
+  minApprovals: 1,
+  requireForcePushBlock: true,
+  requireDeletionBlock: true,
+};
+
+/** What a branch's protection is missing against the requirements; empty when it meets them. */
+export function branchProtectionGaps(
+  protection: BranchProtectionSnapshot,
+  requirements: BranchProtectionRequirements
+): string[] {
+  const { minApprovals, requireForcePushBlock, requireDeletionBlock } = requirements;
+  if (!protection.protected) return ['not protected'];
+
+  const gaps: string[] = [];
+  if (minApprovals > 0 && !protection.pullRequestRequired) {
+    gaps.push('pull requests are not required');
+  } else if (protection.requiredApprovals < minApprovals) {
+    gaps.push(`requires ${protection.requiredApprovals} approval(s), policy needs ${minApprovals}`);
   }
+  if (requireForcePushBlock && !protection.forcePushesBlocked) gaps.push('force pushes allowed');
+  if (requireDeletionBlock && !protection.deletionsBlocked) gaps.push('deletion allowed');
+  return gaps;
 }

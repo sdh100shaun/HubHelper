@@ -364,7 +364,13 @@ HubHelper uses YAML-based policy profiles to define security controls:
 - `policies/branch-protection.yaml` - Default branch protection (HH-GH-021), used for the compliance verdict in
   `watch --mode webhook`
 
-Both are bundled with the npm package, so `--profile default` and `--profile strict` work from any directory. If the
+The `default` and `strict` profiles include **HH-GH-022 SBOM generated or present**: every active repository must
+produce a Software Bill of Materials, ideally through an organisation ruleset that requires one workflow from
+`<org>/.github`. This adds about one to five read-only API requests per repository to `analyze`. Starter files
+are in `templates/org-github/`; see the
+[SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
+
+The `default` and `strict` profiles are bundled with the npm package, so `--profile default` and `--profile strict` work from any directory. If the
 current directory has its own `policies/default.yaml` or `policies/strict.yaml`, that copy is used instead.
 
 Create custom profiles by extending the catalog in `policies/catalog.yaml`. Custom profile paths must be `.yaml`

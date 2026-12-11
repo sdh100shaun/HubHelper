@@ -46,6 +46,70 @@ export interface Repository {
    * needs it (webhook compliance checks); controls report "not assessed" without it.
    */
   branch_protection?: BranchProtectionSnapshot;
+  /** Forked repositories; HH-GH-022 can skip them. */
+  fork?: boolean;
+  /** `public`, `private` or `internal`, from the organisation listing. */
+  visibility?: string;
+  /** SBOM evidence. Only collected when HH-GH-022 is in the profile. */
+  sbom?: SbomSnapshot;
+}
+
+/** Where evidence of an SBOM was found (HH-GH-022). */
+export type SbomSource = 'org-ruleset' | 'committed' | 'release-asset' | 'workflow';
+
+/** SBOM format, worked out from the file name or content; `unknown` when it cannot be told. */
+export type SbomFormat = 'spdx' | 'cyclonedx' | 'unknown';
+
+export interface SbomEvidence {
+  source: SbomSource;
+  /** Ruleset ID, file path, release asset name or workflow path. */
+  location: string;
+  format: SbomFormat;
+}
+
+/** SBOM evidence for one repository. */
+export interface SbomSnapshot {
+  /** Evidence found, in the order the sources were checked. Empty when none was found. */
+  evidence: SbomEvidence[];
+  /** Whether the dependency graph lists any dependencies; undefined when not checked or unreadable. */
+  hasDependencies?: boolean;
+  /** Why collection was incomplete (for example a truncated tree); the repository is then not assessed. */
+  incomplete?: string;
+}
+
+/** An organisation ruleset that requires the SBOM workflow. */
+export interface SbomRuleset {
+  id: number;
+  name: string;
+  enforcement: 'active' | 'evaluate' | 'disabled';
+  /** `sha` when the ruleset pins the workflow to a commit, `ref` when it follows a branch or tag. */
+  pinnedBy: 'sha' | 'ref';
+  /** The pinned commit or ref. */
+  pin?: string;
+  /** Who can bypass the ruleset, as `<actor type>:<actor id>`. */
+  bypassActors: string[];
+}
+
+/** Organisation-wide SBOM setup (HH-GH-022), collected once per run. */
+export interface SbomOrgSnapshot {
+  org: string;
+  /** Path of the SBOM workflow in `<org>/.github`. */
+  workflowPath: string;
+  /** ID of `<org>/.github`; undefined when the repository does not exist or cannot be read. */
+  orgRepoId?: number;
+  orgRepoVisibility?: 'public' | 'private' | 'internal';
+  /** Rulesets that require the SBOM workflow. */
+  rulesets: SbomRuleset[];
+  /** Why the organisation's rulesets could not be read (plan or permission). */
+  rulesetsUnavailable?: string;
+  /** Problems with the workflow at the ref the rulesets use; empty when it is sound. */
+  workflowProblems: string[];
+  /** HH-GH-021 gaps on `<org>/.github`'s default branch; empty when protected. */
+  orgRepoProtectionGaps: string[];
+  /** Why `<org>/.github`'s protection could not be read. */
+  orgRepoProtectionUnavailable?: string;
+  /** Actions access level of `<org>/.github` (`none`, `organization`, `enterprise`, `user`). */
+  accessLevel?: string;
 }
 
 /** What actually protects a branch, merged from classic protection and active rulesets. */
@@ -107,6 +171,27 @@ export type CopilotIssueType =
   | 'copilot-org-policy-drift'
   | 'copilot-unallocated-spend';
 
+/** Issue types raised by the SBOM control (HH-GH-022). */
+export type SbomIssueType =
+  | 'sbom-missing'
+  | 'sbom-ruleset-missing'
+  | 'sbom-ruleset-not-enforced'
+  | 'sbom-ruleset-unpinned'
+  | 'sbom-org-workflow-invalid'
+  | 'sbom-org-repo-unprotected'
+  | 'sbom-org-workflow-inaccessible';
+
+/** Control ID for each SBOM issue type. */
+export const SBOM_ISSUE_CONTROL_IDS: Record<SbomIssueType, string> = {
+  'sbom-missing': 'HH-GH-022',
+  'sbom-ruleset-missing': 'HH-GH-022',
+  'sbom-ruleset-not-enforced': 'HH-GH-022',
+  'sbom-ruleset-unpinned': 'HH-GH-022',
+  'sbom-org-workflow-invalid': 'HH-GH-022',
+  'sbom-org-repo-unprotected': 'HH-GH-022',
+  'sbom-org-workflow-inaccessible': 'HH-GH-022',
+};
+
 /** Control ID for each Copilot issue type. */
 export const COPILOT_ISSUE_CONTROL_IDS: Record<CopilotIssueType, string> = {
   'copilot-idle-seat': 'HH-GH-011',
@@ -134,6 +219,7 @@ export interface SecurityIssue {
     | 'security-pr-volume'
     | 'contractor-repo-access'
     | 'default-branch-unprotected'
+    | SbomIssueType
     | CopilotIssueType;
   severity: 'low' | 'medium' | 'high' | 'critical';
   repository: string;

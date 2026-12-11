@@ -7,7 +7,11 @@
  */
 
 import { createHash } from 'node:crypto';
-import { COPILOT_ISSUE_CONTROL_IDS, type SecurityIssue } from '../types/index.js';
+import {
+  COPILOT_ISSUE_CONTROL_IDS,
+  SBOM_ISSUE_CONTROL_IDS,
+  type SecurityIssue,
+} from '../types/index.js';
 
 const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   'self-merge': 'HH-GH-001',
@@ -21,6 +25,7 @@ const ISSUE_TYPE_TO_CONTROL_ID: Record<SecurityIssue['type'], string> = {
   'security-pr-volume': 'HH-GH-009',
   'contractor-repo-access': 'HH-GH-010',
   'default-branch-unprotected': 'HH-GH-021',
+  ...SBOM_ISSUE_CONTROL_IDS,
   ...COPILOT_ISSUE_CONTROL_IDS,
 };
 

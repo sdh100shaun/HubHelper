@@ -308,6 +308,20 @@ ${snippetSection}`;
         `Contractor ${i.details.contractor_login} (${i.details.contractor_email}) has pull-request activity in ${i.details.full_name}, which is outside their permitted repository list. Review and revoke access if this is not authorised.`,
       'default-branch-unprotected': (i) =>
         `${i.description}. Without protection on the default branch, changes can skip review and history can be rewritten.`,
+      'sbom-missing': (i) =>
+        `${i.repository} has no Software Bill of Materials (${i.details.reason ?? 'no evidence found'}). Without one, its third-party components cannot be inventoried or checked against new vulnerabilities.`,
+      'sbom-ruleset-missing': (i) =>
+        `${i.description}. Add an organisation ruleset that requires the SBOM workflow so every repository generates one.`,
+      'sbom-ruleset-not-enforced': (i) =>
+        `${i.description}. Rulesets in evaluate mode report but do not require the workflow; switch to active once the rollout is checked.`,
+      'sbom-ruleset-unpinned': (i) =>
+        `${i.description}. Pin the workflow to a commit SHA so that a change to the shared workflow cannot silently alter every repository's pipeline.`,
+      'sbom-org-workflow-invalid': (i) =>
+        `${i.description}. Repositories that rely on it may not be getting an SBOM.`,
+      'sbom-org-repo-unprotected': (i) =>
+        `${i.description}. The shared SBOM workflow runs in every repository, so its own repository must be protected against unreviewed changes.`,
+      'sbom-org-workflow-inaccessible': (i) =>
+        `${i.description}. Allow access from repositories in the organisation so the ruleset can run it.`,
       'copilot-idle-seat': (i) =>
         `A Copilot seat has had no activity for ${i.details.idle_days ?? 'an unknown number of'} days. Reclaim it or check whether the person needs help getting started.`,
       'copilot-public-code-matching': (i) =>

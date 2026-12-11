@@ -8,7 +8,13 @@
 
 import { z } from 'zod';
 import type { CopilotUsageModel } from '../services/copilot/model.js';
-import type { PullRequest, Repository, UserProfile, WorkflowRun } from '../types/index.js';
+import type {
+  PullRequest,
+  Repository,
+  SbomOrgSnapshot,
+  UserProfile,
+  WorkflowRun,
+} from '../types/index.js';
 
 // ============================================================================
 // Shared Enums and Constants
@@ -40,6 +46,7 @@ export const DetectorTypeSchema = z.enum([
   'security-pr-volume',
   'contractor-repo-access',
   'default-branch-protection',
+  'sbom-presence',
   'copilot-idle-seat',
   'copilot-public-code-matching',
   'copilot-unapproved-model',
@@ -247,6 +254,13 @@ export interface EvaluationContext {
   orgMembers?: UserProfile[]; // Org members with email profiles, used by member-aware controls
   /** Copilot usage model; `github.copilot` controls return no issues when absent. */
   copilot?: CopilotUsageModel;
+  /** Organisation-wide SBOM setup for HH-GH-022; only collected when that control runs. */
+  sbomOrg?: SbomOrgSnapshot;
+}
+
+/** Organisation-level data that some controls need, collected once per run. */
+export interface OrgEvaluationData {
+  sbomOrg?: SbomOrgSnapshot;
 }
 
 export interface EvaluationResult {

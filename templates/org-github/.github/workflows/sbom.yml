@@ -1,0 +1,35 @@
+# SBOM workflow for <org>/.github, required on every repository by an organisation ruleset.
+#
+# It exports the repository's SBOM (SPDX) from GitHub's dependency graph and uploads it as a
+# build artefact. It needs no third-party action and no secrets beyond GITHUB_TOKEN.
+#
+# A ruleset only runs a workflow on pull_request, pull_request_target and merge_group; it ignores
+# branch and path filters. See https://sdh100shaun.github.io/HubHelper/docs/features/sbom/
+name: SBOM
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: Generate SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Export SBOM from the dependency graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" --jq '.sbom' > sbom.spdx.json
+          test -s sbom.spdx.json
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom.spdx.json
+          if-no-files-found: error

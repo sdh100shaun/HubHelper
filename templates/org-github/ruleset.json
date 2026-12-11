@@ -1,0 +1,25 @@
+{
+  "name": "Require SBOM workflow",
+  "target": "branch",
+  "enforcement": "evaluate",
+  "conditions": {
+    "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] },
+    "repository_name": { "include": ["~ALL"], "exclude": [".github"], "protected": false }
+  },
+  "bypass_actors": [],
+  "rules": [
+    {
+      "type": "workflows",
+      "parameters": {
+        "do_not_enforce_on_create": true,
+        "workflows": [
+          {
+            "repository_id": 0,
+            "path": ".github/workflows/sbom.yml",
+            "sha": "0000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -39,6 +39,11 @@ export class GitHubFetcher {
     this.org = organization;
   }
 
+  /** The authenticated API client, for collectors that need endpoints this class does not wrap. */
+  getClient(): Octokit {
+    return this.octokit;
+  }
+
   async getRepositories(includeWorkflows = true): Promise<Repository[]> {
     const orgRepos: OrgRepo[] = [];
     let page = 1;
@@ -121,6 +126,9 @@ export class GitHubFetcher {
       updated_at: repo.updated_at ?? undefined,
       archived,
       pushed_at: repo.pushed_at ?? undefined,
+      default_branch: repo.default_branch ?? undefined,
+      fork: repo.fork,
+      visibility: repo.visibility ?? (repo.private ? 'private' : 'public'),
     };
   }
 

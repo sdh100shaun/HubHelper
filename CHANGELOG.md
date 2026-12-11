@@ -16,6 +16,15 @@ All notable changes to HubHelper are recorded here. The format follows
   `branch-protection` profile. Redelivering a webhook that already alerted is skipped as a duplicate, and
   every step fits inside GitHub's 10-second delivery timeout. Polling remains the default `watch` mode. See
   the [Webhook Org Monitoring guide](https://sdh100shaun.github.io/HubHelper/docs/features/webhook-monitoring/).
+- **HH-GH-022 SBOM generated or present** control, in the `default` (medium) and `strict` (high) profiles: every
+  active repository must produce a Software Bill of Materials. HubHelper checks for an organisation ruleset that
+  requires an SBOM workflow from `<org>/.github` (active, pinned to a commit, workflow valid, `<org>/.github`
+  protected and visible to the repositories it must run in), and otherwise accepts a committed SBOM, a release
+  asset or a repository workflow that generates one. The strict profile accepts only the organisation ruleset.
+  Read-only; `analyze` makes these extra requests only when the profile includes the control. See the
+  [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
+- `templates/org-github/`: an SBOM workflow (dependency graph export, actions pinned by SHA), a workflow
+  template and an example organisation ruleset in evaluate mode.
 - **HH-GH-021 Default branch protection** control: the default branch must require reviewed pull requests and
   block force pushes and deletion, through classic protection or an active ruleset.
 - **GitHub Agentic Workflow** (`gh-aw/`): a weekly `hubhelper-org-audit` workflow that runs a HubHelper scan and

@@ -24,11 +24,12 @@ import { type AuthConfig, resolveAuthFromEnv } from './services/github-auth.js';
 import { GitHubFetcher } from './services/github-fetcher.js';
 import { PolicyAuthorService } from './services/policy-author.js';
 import { RealtimeOrchestrator } from './services/realtime-orchestrator.js';
+import { collectSbomData, SBOM_CONTROL_ID } from './services/sbom/collect.js';
 import { WatchOrchestrator } from './services/watch-orchestrator.js';
 import { WebhookWatchRunner } from './services/webhook-watch.js';
-import type { AnalysisResult, StreamConfig } from './types/index.js';
+import type { AnalysisResult, SbomOrgSnapshot, StreamConfig } from './types/index.js';
 import type { WatchConfig } from './types/watch.js';
-import { setDebugMode } from './utils/debug.js';
+import { formatError, setDebugMode } from './utils/debug.js';
 import {
   validateDays,
   validateGitHubToken,
@@ -242,8 +243,36 @@ program
       spinner.start('Fetching repositories...');
       const fetcher = new GitHubFetcher(authConfig, org);
 
-      const repositories = await fetcher.getRepositories();
+      let repositories = await fetcher.getRepositories();
       spinner.succeed(`Fetched ${repositories.length} repositories`);
+
+      // HH-GH-022: only collected when the profile runs it, with its own settings.
+      let sbomOrg: SbomOrgSnapshot | undefined;
+      const sbomParameters = policyEngine?.getControlParameters(SBOM_CONTROL_ID);
+      if (sbomParameters) {
+        spinner.start('Checking SBOMs...');
+        try {
+          const collected = await collectSbomData(
+            fetcher.getClient(),
+            org,
+            repositories,
+            sbomParameters
+          );
+          repositories = collected.repositories;
+          sbomOrg = collected.sbomOrg;
+          if (sbomOrg?.rulesetsUnavailable) {
+            // Organisation findings are suppressed in this case, so say why.
+            spinner.warn(
+              `Checked SBOMs without organisation rulesets (${sbomOrg.rulesetsUnavailable})`
+            );
+          } else {
+            spinner.succeed('Checked SBOMs');
+          }
+        } catch (error) {
+          // Without the data the control reports "not assessed" rather than failing the run.
+          spinner.warn(`Could not check SBOMs: ${formatError(error)}`);
+        }
+      }
 
       spinner.start('Fetching pull requests...');
       const pullRequests = await fetcher.getRecentPullRequests(days);
@@ -274,7 +303,9 @@ program
           repositories,
           pullRequests,
           workflowRuns,
-          orgMembers
+          orgMembers,
+          undefined,
+          { sbomOrg }
         );
         spinner.succeed('Policy-driven analysis complete');
 

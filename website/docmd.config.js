@@ -72,6 +72,7 @@ export default {
             { text: 'Bring Your Own Policy', url: '/docs/features/bring-your-own-policy/' },
             { text: 'AI Integration', url: '/docs/features/ai-integration/' },
             { text: 'Policy Standards', url: '/docs/features/policy-standards/' },
+            { text: 'SBOM Coverage', url: '/docs/features/sbom/' },
           ],
         },
         {
@@ -114,6 +115,7 @@ export default {
         { title: 'AI Integration', path: '/docs/features/ai-integration/' },
         { title: 'Copilot Insights', path: '/docs/features/copilot-insights/' },
         { title: 'Webhook Org Monitoring', path: '/docs/features/webhook-monitoring/' },
+        { title: 'SBOM Coverage', path: '/docs/features/sbom/' },
         {
           title: 'Policy Standards & Compliance Frameworks',
           path: '/docs/features/policy-standards/',

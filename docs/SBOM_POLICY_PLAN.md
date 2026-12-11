@@ -92,7 +92,7 @@ Organisation ruleset (example shipped in `docs` and the website guide):
   changes every repository's pipeline at once. HH-GH-022 reports a branch-ref pin as a gap.
 - **Roll out in `evaluate` mode first, then switch to `active`.** HubHelper reports evaluate
   mode as "not enforced" so the switch is not forgotten.
-- **The workflow template** (`src/templates/sbom-workflow.yml`, published in the guide) uses
+- **The workflow template** (`templates/org-github/.github/workflows/sbom.yml`, published in the guide) uses
   GitHub's dependency graph SBOM export by default, so it needs no third-party action. It
   uploads the SBOM as a build artefact, sets `permissions: contents: read`, and uses no secrets
   beyond `GITHUB_TOKEN`. Teams that choose another generator (for example Syft) are covered by
@@ -102,14 +102,20 @@ Organisation ruleset (example shipped in `docs` and the website guide):
   organisation's artefact retention setting. The guide says so, and release publishing stays
   optional (a repository's own workflow or release assets).
 
-**To verify during phase 1, before the guide tells anyone to switch to `active`:**
+**Checked in phase 2, from GitHub's documentation on required workflows in rulesets:**
 
-- which GitHub plans offer the `workflows` rule;
-- how it behaves for repositories with Actions disabled (HH-GH-004) — these may be unable to
-  merge;
-- how it behaves for public repositories when `<org>/.github` is private.
+- Plans: organisation rulesets with the `workflows` rule need GitHub Enterprise Cloud, or GitHub
+  Enterprise Server 3.12 or later.
+- Visibility: a workflow in a public repository runs anywhere; one in an internal repository runs
+  in internal and private repositories; one in a private repository runs only in private
+  repositories. The evaluator applies this (`canRunOrgWorkflow`, reason `workflow-not-visible`).
+- Only `pull_request`, `pull_request_target` and `merge_group` triggers work, and their filters
+  are ignored. Required workflows do not run on events triggered by `GITHUB_TOKEN`, and they block
+  direct pushes, so the ruleset targets the default branch only.
+- **Not documented:** behaviour in repositories with Actions disabled. The evaluator reports these
+  with reason `actions-disabled` so owners can check them. Still an open question.
 
-The guide states each result rather than assuming it.
+The guide states each of these.
 
 ### 2. HH-GH-022 — SBOM generated or present (`policies/catalog.yaml`)
 
@@ -141,7 +147,7 @@ The guide states each result rather than assuming it.
     - id: accepted_formats
       type: string-array
       item-type: string
-      default: [spdx, cyclonedx]
+      default: [spdx, cyclonedx, unknown]
     - id: file_patterns          # committed and release-asset sources
       type: string-array
       item-type: string
@@ -364,7 +370,8 @@ All tests go in `src/__tests__/`, with Octokit mocked, aiming for at least 75% c
   disabled, public repositories), artefact retention, and how to read each finding. Also add
   `features/actions-supply-chain.md`. Add both to `navigation` in `website/docmd.config.js`, in
   UK English.
-- `src/templates/sbom-workflow.yml`, plus the example ruleset JSON in the guide.
+- `templates/org-github/` (workflow, workflow template, example ruleset), plus the example ruleset
+  JSON in the guide. Not in the npm package.
 - Update the control lists in `README.md` and `CLAUDE.md`; add a `CHANGELOG.md` entry.
 - `npm run docs:validate && npm run docs:build`.
 
@@ -377,7 +384,10 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
    `includesControl`, with no change to results. **Done.**
 2. **`feat(policy): add HH-GH-022 SBOM control with org ruleset detection`**: both fetchers,
    evaluator, catalog and profiles, template, guide. Includes the GitHub behaviour checks in
-   section 1.
+   section 1. **Done.** Differences from the design above: templates live in
+   `templates/org-github/`; `accepted_formats` defaults to `[spdx, cyclonedx, unknown]`, so an SBOM
+   whose format cannot be told from its name or content still counts in the default profile;
+   repositories that could not be read and have no evidence are not assessed rather than reported.
 3. **`feat(policy): add HH-GH-023 Actions policy and supply-chain control`**: policy fetcher,
    additional checks, evaluator, guide.
 
@@ -391,7 +401,10 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
 3. **`watch` on the policy engine.** Polling `watch` uses the legacy analyser. Should it move to
    the policy engine (and so gain HH-GH-021 to HH-GH-023), accepting that its existing findings
    and fingerprints change?
-4. **Excluded repositories.** Should repositories excluded from the ruleset on purpose (by name
+4. **Actions disabled.** GitHub does not document whether a required workflow blocks merging in a
+   repository with Actions turned off. Confirm on a test organisation before recommending `active`
+   enforcement for organisations with such repositories.
+5. **Excluded repositories.** Should repositories excluded from the ruleset on purpose (by name
    or custom property) be skipped rather than reported? One option is a profile parameter
    listing accepted exclusions.
 

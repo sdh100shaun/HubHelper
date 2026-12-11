@@ -75,6 +75,33 @@ describe('PolicyEngine.includesControl', () => {
   });
 });
 
+describe('PolicyEngine.getControlParameters', () => {
+  it('gives the resolved parameters of an included control and nothing otherwise', async () => {
+    const engine = new PolicyEngine();
+    expect(engine.getControlParameters('HH-GH-022')).toBeUndefined();
+
+    await engine.loadPolicy(join(BUNDLED_DIR, 'strict.yaml'));
+    expect(engine.getControlParameters('HH-GH-022')).toMatchObject({
+      detection_sources: ['org-ruleset'],
+      org_workflow_path: '.github/workflows/sbom.yml',
+      require_sha_pinned_ruleset: true,
+    });
+    expect(engine.getControlParameters('HH-GH-021')).toBeUndefined();
+  });
+
+  it('includes HH-GH-022 in both bundled profiles, at high severity in strict', async () => {
+    for (const [profile, severity] of [
+      ['default', 'medium'],
+      ['strict', 'high'],
+    ]) {
+      const engine = new PolicyEngine();
+      await engine.loadPolicy(join(BUNDLED_DIR, `${profile}.yaml`));
+      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-022');
+      expect(control?.severity).toBe(severity);
+    }
+  });
+});
+
 describe('loadAnalysisPolicy', () => {
   it('loads the default profile when none is given', async () => {
     const { engine, profilePath } = await loadAnalysisPolicy(undefined, {

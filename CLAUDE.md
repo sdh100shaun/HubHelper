@@ -348,7 +348,7 @@ HubHelper (`@sdh100shaun/hubhelper`) is an AI-powered **policy-driven** security
 
 HubHelper uses a declarative policy engine instead of hardcoded detection logic:
 
-- **Control Catalog** (`policies/catalog.yaml`) — Defines 9 security controls with evaluator configurations, framework mappings (NIST 800-53, CIS Controls), and default severities
+- **Control Catalog** (`policies/catalog.yaml`) — Defines the security controls with evaluator configurations, framework mappings (NIST 800-53, CIS Controls), and default severities
 - **Policy Profiles** (`policies/*.yaml`) — Customizable profiles (default, strict) that reference catalog controls and apply tailoring
 - **Evaluators** (`src/evaluators/`) — Pluggable control evaluators registered via decorators
 - **Policy Engine** (`src/policy/`) — Loads policies, resolves controls, executes evaluators, aggregates results
@@ -421,7 +421,9 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
 
 - **policy/** — Policy engine infrastructure
   - `engine.ts` — Orchestrates policy evaluation; `includesControl(id)` tells callers whether a control will run,
-    so data only one control needs is fetched only when that control is in the profile
+    so data only one control needs is fetched only when that control is in the profile;
+    `getControlParameters(id)` gives its resolved parameters. `evaluate(...)` takes an optional last
+    `OrgEvaluationData` argument for organisation-level data (`sbomOrg`)
   - `loader.ts` — Parses and validates YAML policies; `resolveCatalogPath` only allows a `.yaml`/`.yml` catalogue
     inside the profile's directory or the working directory (symlinks resolved)
   - `resolver.ts` — Resolves controls with tailoring
@@ -438,7 +440,10 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `action-failure-evaluator.ts` — HH-GH-008: Monitors action failures
   - `repeated-failure-classifier.ts` — HH-GH-007: Repeated failures
   - `security-pr-volume-evaluator.ts` — HH-GH-009: Meta-control for PR volume
-  - `default-branch-protection-evaluator.ts` — HH-GH-021: Default branch protection
+  - `default-branch-protection-evaluator.ts` — HH-GH-021: Default branch protection (exports
+    `branchProtectionGaps`, reused for `<org>/.github`)
+  - `sbom-presence-evaluator.ts` — HH-GH-022: SBOM generated or present (org ruleset, committed file, release
+    asset or repository workflow); organisation findings come from `context.sbomOrg`
 
 - **reporters/** — Output formatters
   - `console-reporter.ts` — Terminal output (chalk/ora)
@@ -458,6 +463,10 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `change-detector.ts` — Issue deduplication
   - `webhook-watch.ts` — `watch --mode webhook`: listens on the relay and prints or forwards alerts
   - `branch-protection-fetcher.ts` — Effective default-branch protection (classic + active rulesets)
+  - `sbom/` — HH-GH-022 data: `collect.ts` (`collectSbomData`, called by `analyze` only when
+    `engine.getControlParameters('HH-GH-022')` is defined), `sbom-org-fetcher.ts` (org rulesets and the workflow
+    in `<org>/.github`), `sbom-fetcher.ts` (per-repository evidence), `sbom-files.ts` (pure helpers). Request
+    failures record the HTTP status only; a repository that could not be read and has no evidence is not assessed
   - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
     timeout), alert building, relay client and SigV4 presigner, and `compliance-verdict.ts`, which
     re-runs the policy engine on the changed repository (HH-GH-021 only; other controls are not assessed)
@@ -466,6 +475,9 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
     fit GitHub's and API Gateway's limits. Change values here, not inline, and update the guide's figures.
   - `webhooks/notifiers/` — Slack and Teams notifiers, YAML alert routing, retries within a time budget,
     and secret resolution (webhook URLs are secrets and are redacted from errors)
+
+- **templates/org-github/** — Starter files for `<org>/.github` (SBOM workflow, workflow template, example ruleset).
+  Not shipped in the npm package; `sbom-files.test.ts` checks they pass HubHelper's own checks
 
 - **hosted/** — AWS Lambda entry points for hosted mode, deployed by `infra/template.yaml` (AWS SAM)
   - `lambda.ts` — Builds the receiver once per cold start; WebSocket `$connect`/`$disconnect`/`$default`

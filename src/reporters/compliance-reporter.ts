@@ -9,7 +9,11 @@
 
 import * as fs from 'node:fs';
 import type { PolicyEngineResult } from '../policy/engine.js';
-import { COPILOT_ISSUE_CONTROL_IDS, type SecurityIssue } from '../types/index.js';
+import {
+  COPILOT_ISSUE_CONTROL_IDS,
+  SBOM_ISSUE_CONTROL_IDS,
+  type SecurityIssue,
+} from '../types/index.js';
 
 interface FrameworkReport {
   framework: string;
@@ -362,6 +366,7 @@ export class ComplianceReporter {
       'security-pr-volume': 'HH-GH-009',
       'contractor-repo-access': 'HH-GH-010',
       'default-branch-unprotected': 'HH-GH-021',
+      ...SBOM_ISSUE_CONTROL_IDS,
       ...COPILOT_ISSUE_CONTROL_IDS,
     };
 

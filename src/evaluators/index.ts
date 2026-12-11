@@ -28,6 +28,7 @@ export { DefaultBranchProtectionEvaluator } from './default-branch-protection-ev
 export { DisabledActionsEvaluator } from './disabled-actions-evaluator.js';
 export { DisabledWorkflowEvaluator } from './disabled-workflow-evaluator.js';
 export { PausedWorkflowEvaluator } from './paused-workflow-evaluator.js';
+export { SbomPresenceEvaluator } from './sbom-presence-evaluator.js';
 export { SecurityPRClassifier } from './security-pr-classifier.js';
 export { SecurityPRVolumeEvaluator } from './security-pr-volume-evaluator.js';
 export { SelfMergeEvaluator } from './self-merge-evaluator.js';
@@ -41,6 +42,7 @@ import './default-branch-protection-evaluator.js';
 import './disabled-actions-evaluator.js';
 import './disabled-workflow-evaluator.js';
 import './paused-workflow-evaluator.js';
+import './sbom-presence-evaluator.js';
 import './security-pr-classifier.js';
 import './security-pr-volume-evaluator.js';
 import './self-merge-evaluator.js';

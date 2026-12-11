@@ -25,6 +25,7 @@ import { resolvePolicy } from './resolver.js';
 import type {
   EvaluationContext,
   EvaluationResult,
+  OrgEvaluationData,
   ResolvedControl,
   ResolvedPolicy,
 } from './types.js';
@@ -78,7 +79,8 @@ export class PolicyEngine {
     pullRequests: PullRequest[],
     workflowRuns: WorkflowRun[],
     orgMembers?: UserProfile[],
-    copilot?: CopilotUsageModel
+    copilot?: CopilotUsageModel,
+    orgData: OrgEvaluationData = {}
   ): Promise<PolicyEngineResult> {
     if (!this.policy) {
       throw new Error('Policy not loaded. Call loadPolicy() first.');
@@ -93,6 +95,7 @@ export class PolicyEngine {
       classifierResults: new Map(),
       orgMembers,
       copilot,
+      sbomOrg: orgData.sbomOrg,
     };
 
     const allIssues: SecurityIssue[] = [];
@@ -197,6 +200,17 @@ export class PolicyEngine {
    */
   getPolicy(): ResolvedPolicy | null {
     return this.policy;
+  }
+
+  /**
+   * The resolved parameter values of a control that will run, so callers can
+   * collect data with the same settings the evaluator will use. Undefined when
+   * the control is not included.
+   */
+  getControlParameters(controlId: string): Record<string, unknown> | undefined {
+    if (!this.includesControl(controlId)) return undefined;
+    const control = this.policy?.controls.find((c) => c.id === controlId);
+    return Object.fromEntries((control?.parameters ?? []).map((p) => [p.id, p.value]));
   }
 
   /**

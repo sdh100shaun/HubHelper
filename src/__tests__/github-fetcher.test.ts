@@ -53,6 +53,36 @@ describe('GitHubFetcher', () => {
     });
   });
 
+  describe('repository details used by HH-GH-022', () => {
+    it('exposes its API client', () => {
+      expect(fetcher.getClient()).toBeDefined();
+    });
+
+    it('records the default branch, fork flag and visibility', async () => {
+      mockListForOrg.mockResolvedValueOnce({
+        data: [
+          {
+            name: 'a',
+            full_name: 'test-org/a',
+            private: true,
+            visibility: 'internal',
+            fork: true,
+            default_branch: 'trunk',
+            archived: true,
+          },
+          { name: 'b', full_name: 'test-org/b', private: false },
+        ],
+      });
+      mockGetRepo.mockResolvedValueOnce({ data: {} });
+      mockGetGithubActionsPermissions.mockResolvedValueOnce({ data: { enabled: false } });
+
+      const [a, b] = await fetcher.getRepositories(false);
+      expect(a).toMatchObject({ default_branch: 'trunk', fork: true, visibility: 'internal' });
+      expect(b).toMatchObject({ visibility: 'public' });
+      expect(b.default_branch).toBeUndefined();
+    });
+  });
+
   describe('getRepositories', () => {
     it('should fetch repositories from organization', async () => {
       mockListForOrg.mockResolvedValueOnce({

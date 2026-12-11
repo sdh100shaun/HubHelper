@@ -12,6 +12,7 @@ import { approveAll, CopilotClient, defineTool } from '@github/copilot-sdk';
 import {
   type AnalysisResult,
   COPILOT_ISSUE_CONTROL_IDS,
+  SBOM_ISSUE_CONTROL_IDS,
   type SecurityIssue,
 } from '../types/index.js';
 import { DEFAULT_AI_MODEL } from './copilot-ai-client.js';
@@ -235,6 +236,7 @@ export class SecurityQueryService {
                 'security-pr-volume',
                 'contractor-repo-access',
                 'default-branch-unprotected',
+                ...Object.keys(SBOM_ISSUE_CONTROL_IDS),
                 ...Object.keys(COPILOT_ISSUE_CONTROL_IDS),
               ],
               description: 'Issue type to filter by.',

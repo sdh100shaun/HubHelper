@@ -1,0 +1,6 @@
+{
+  "name": "SBOM",
+  "description": "Export an SPDX Software Bill of Materials from the dependency graph and upload it as a build artefact.",
+  "iconName": "octicon package",
+  "categories": ["Security"]
+}

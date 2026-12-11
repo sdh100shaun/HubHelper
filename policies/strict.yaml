@@ -26,9 +26,17 @@ controls:
     - HH-GH-011
     - HH-GH-012
     - HH-GH-015
+    - HH-GH-022
 
   # Tailor controls for stricter enforcement
   tailoring:
+    # Only the organisation's ruleset-enforced SBOM workflow counts
+    - control-id: HH-GH-022
+      severity: high
+      parameter-values:
+        detection_sources:
+          - org-ruleset
+
     # All self-merges are high severity
     - control-id: HH-GH-001
       severity: high
