@@ -825,19 +825,24 @@ describe('GitHubFetcher', () => {
     };
     const logged = (spy: jest.SpyInstance) => spy.mock.calls.flat().join(' ');
 
+    const originalDebugEnv = process.env.HUBHELPER_DEBUG;
+
     beforeEach(async () => {
+      delete process.env.HUBHELPER_DEBUG;
       warn = jest.spyOn(console, 'warn').mockImplementation();
       error = jest.spyOn(console, 'error').mockImplementation();
       mockListForOrg.mockResolvedValueOnce({
         data: [{ ...activeRepo, pushed_at: new Date().toISOString() }],
       });
-      mockGetGithubActionsPermissions.mockResolvedValue({ data: { enabled: false } });
-      mockGetRepo.mockResolvedValue({ data: {} });
+      mockGetGithubActionsPermissions.mockResolvedValueOnce({ data: { enabled: false } });
+      mockGetRepo.mockResolvedValueOnce({ data: {} });
       await fetcher.getRepositories(false);
     });
 
     afterEach(() => {
       setDebugMode(false);
+      if (originalDebugEnv === undefined) delete process.env.HUBHELPER_DEBUG;
+      else process.env.HUBHELPER_DEBUG = originalDebugEnv;
       warn.mockRestore();
       error.mockRestore();
     });

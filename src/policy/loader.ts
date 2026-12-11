@@ -111,13 +111,37 @@ function isWithin(root: string, target: string): boolean {
 }
 
 /**
+ * The real location of `target`, following symbolic links, even when it does
+ * not exist: the deepest ancestor that resolves is made real and the rest of
+ * the path is appended. `exists` says whether `target` itself resolved.
+ */
+async function realLocation(target: string): Promise<{ real: string; exists: boolean }> {
+  const missing: string[] = [];
+  let current = target;
+  while (true) {
+    try {
+      const real = await fs.realpath(current);
+      return { real: path.join(real, ...missing), exists: missing.length === 0 };
+    } catch {
+      const parent = path.dirname(current);
+      // The filesystem root always resolves, so this only guards against a loop.
+      if (parent === current) return { real: target, exists: false };
+      missing.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
  * Resolve a profile's `catalog-ref.href` and check it is safe to load.
  *
  * A profile may only reference a `.yaml`/`.yml` catalog inside its own
  * directory or the current working directory. Without this, a profile from
  * an untrusted source could load controls and severities from anywhere on
- * disk. Symbolic links are resolved before the check, so a link inside an
- * allowed directory cannot point outside it.
+ * disk. Symbolic links are followed before the check, so a link inside an
+ * allowed directory cannot point outside it. The location is checked before
+ * the file's existence is reported, so a profile cannot use "not found" to
+ * learn whether files exist outside the allowed directories.
  */
 export async function resolveCatalogPath(href: string, profilePath: string): Promise<string> {
   const profileDir = path.dirname(path.resolve(profilePath));
@@ -128,32 +152,19 @@ export async function resolveCatalogPath(href: string, profilePath: string): Pro
     throw new PolicyLoadError(rejection, profilePath);
   }
 
-  const lexicalRoots = [profileDir, path.resolve(process.cwd())];
-  const realRoots = await Promise.all(lexicalRoots.map((root) => fs.realpath(root)));
+  const roots = await Promise.all(
+    [profileDir, process.cwd()].map(async (root) => (await realLocation(root)).real)
+  );
+  const catalog = await realLocation(catalogPath);
 
-  // Check the location before touching the file, so a profile cannot use the
-  // "not found" message to learn whether files exist outside the allowed directories.
-  if (![...lexicalRoots, ...realRoots].some((root) => isWithin(root, catalogPath))) {
+  if (!roots.some((root) => isWithin(root, catalog.real))) {
     throw new PolicyLoadError(rejection, profilePath);
   }
-
-  let realCatalog: string;
-  try {
-    realCatalog = await fs.realpath(catalogPath);
-  } catch (error) {
-    throw new PolicyLoadError(
-      `Catalog not found: ${href}`,
-      profilePath,
-      error instanceof Error ? error : undefined
-    );
+  if (!catalog.exists) {
+    throw new PolicyLoadError(`Catalog not found: ${href}`, profilePath);
   }
 
-  // Check again after resolving symbolic links, which may point elsewhere.
-  if (!realRoots.some((root) => isWithin(root, realCatalog))) {
-    throw new PolicyLoadError(rejection, profilePath);
-  }
-
-  return realCatalog;
+  return catalog.real;
 }
 
 /**

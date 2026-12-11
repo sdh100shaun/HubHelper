@@ -105,6 +105,27 @@ describe('resolveCatalogPath', () => {
     expect(missingError.message).not.toContain('not found');
   });
 
+  it('does not reveal through a symbolic link whether a file outside exists', async () => {
+    symlinkSync(join(root, 'outside'), join(work, 'policies', 'escape'));
+    const [missingError, presentError] = await Promise.all([
+      resolveCatalogPath('./escape/missing.yaml', profilePath).catch((e) => e),
+      resolveCatalogPath('./escape/catalog.yaml', profilePath).catch((e) => e),
+    ]);
+    const withoutHref = (message: string) => message.replace(/"[^"]*"/, '"<href>"');
+
+    expect(presentError).toBeInstanceOf(PolicyLoadError);
+    expect(withoutHref(missingError.message)).toBe(withoutHref(presentError.message));
+    expect(missingError.message).not.toContain('not found');
+  });
+
+  it('accepts an absolute path spelled through a symbolic link to the working directory', async () => {
+    const alias = join(root, 'alias');
+    symlinkSync(work, alias);
+    await expect(
+      resolveCatalogPath(join(alias, 'policies', 'catalog.yaml'), profilePath)
+    ).resolves.toBe(join(work, 'policies', 'catalog.yaml'));
+  });
+
   it('reports a missing catalog without its absolute path', async () => {
     const error = await resolveCatalogPath('./missing.yaml', profilePath).catch((e) => e);
     expect(error).toBeInstanceOf(PolicyLoadError);

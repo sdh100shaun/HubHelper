@@ -251,6 +251,8 @@ describe('RepositoryListManager', () => {
       mkdirSync(join(process.cwd(), '.gh-lists-test'), { recursive: true });
       writeFileSync(testStoragePath, '{ not json');
       const logError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const originalDebugEnv = process.env.HUBHELPER_DEBUG;
+      delete process.env.HUBHELPER_DEBUG;
 
       try {
         const corrupted = new RepositoryListManager(testStoragePath);
@@ -261,6 +263,7 @@ describe('RepositoryListManager', () => {
         expect(logged).not.toContain('    at ');
       } finally {
         logError.mockRestore();
+        if (originalDebugEnv !== undefined) process.env.HUBHELPER_DEBUG = originalDebugEnv;
       }
     });
   });
