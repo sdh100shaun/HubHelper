@@ -256,9 +256,9 @@ export interface EvaluationContext {
   orgMembers?: UserProfile[]; // Org members with email profiles, used by member-aware controls
   /** Copilot usage model; `github.copilot` controls return no issues when absent. */
   copilot?: CopilotUsageModel;
-  /** Organisation-wide SBOM setup for HH-GH-022; only collected when that control runs. */
+  /** Organisation-wide SBOM setup for HH-GH-023; only collected when that control runs. */
   sbomOrg?: SbomOrgSnapshot;
-  /** Actions policy and actions in use for HH-GH-023; only collected when that control runs. */
+  /** Actions policy and actions in use for HH-GH-024; only collected when that control runs. */
   actionsSupplyChain?: ActionsSupplyChainSnapshot;
 }
 

@@ -78,10 +78,10 @@ describe('PolicyEngine.includesControl', () => {
 describe('PolicyEngine.getControlParameters', () => {
   it('gives the resolved parameters of an included control and nothing otherwise', async () => {
     const engine = new PolicyEngine();
-    expect(engine.getControlParameters('HH-GH-022')).toBeUndefined();
+    expect(engine.getControlParameters('HH-GH-023')).toBeUndefined();
 
     await engine.loadPolicy(join(BUNDLED_DIR, 'strict.yaml'));
-    expect(engine.getControlParameters('HH-GH-022')).toMatchObject({
+    expect(engine.getControlParameters('HH-GH-023')).toMatchObject({
       detection_sources: ['org-ruleset'],
       org_workflow_path: '.github/workflows/sbom.yml',
       require_sha_pinned_ruleset: true,
@@ -89,31 +89,31 @@ describe('PolicyEngine.getControlParameters', () => {
     expect(engine.getControlParameters('HH-GH-021')).toBeUndefined();
   });
 
-  it('includes HH-GH-022 in both bundled profiles, at high severity in strict', async () => {
+  it('includes HH-GH-023 in both bundled profiles, at high severity in strict', async () => {
     for (const [profile, severity] of [
       ['default', 'medium'],
       ['strict', 'high'],
     ]) {
       const engine = new PolicyEngine();
       await engine.loadPolicy(join(BUNDLED_DIR, `${profile}.yaml`));
-      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-022');
+      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-023');
       expect(control?.severity).toBe(severity);
     }
   });
 });
 
-describe('HH-GH-023 in the bundled profiles', () => {
+describe('HH-GH-024 in the bundled profiles', () => {
   it('runs in both, with strict forbidding the verified-creator wildcard at high severity', async () => {
     const expected = { default: ['medium', false], strict: ['high', true] } as const;
     for (const [profile, [severity, forbid]] of Object.entries(expected)) {
       const engine = new PolicyEngine();
       await engine.loadPolicy(join(BUNDLED_DIR, `${profile}.yaml`));
-      expect(engine.getControlParameters('HH-GH-023')).toMatchObject({
+      expect(engine.getControlParameters('HH-GH-024')).toMatchObject({
         forbid_verified_creators_wildcard: forbid,
         scan_repository_workflows: true,
         max_depth: 3,
       });
-      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-023');
+      const control = engine.getPolicy()?.controls.find((c) => c.id === 'HH-GH-024');
       expect(control?.severity).toBe(severity);
     }
   });

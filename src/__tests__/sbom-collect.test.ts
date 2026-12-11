@@ -51,7 +51,7 @@ describe('readSbomSettings', () => {
 
 describe('collectSbomData', () => {
   it('names the control it collects for', () => {
-    expect(SBOM_CONTROL_ID).toBe('HH-GH-022');
+    expect(SBOM_CONTROL_ID).toBe('HH-GH-023');
   });
 
   it('collects the organisation snapshot and evidence for active repositories only', async () => {

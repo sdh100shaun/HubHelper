@@ -1,5 +1,5 @@
 /**
- * Organisation-wide SBOM setup for HH-GH-022, collected once per run:
+ * Organisation-wide SBOM setup for HH-GH-023, collected once per run:
  * the rulesets that require the SBOM workflow in `<org>/.github`, whether that
  * workflow is sound at the commit the rulesets use, whether `<org>/.github` is
  * protected, and whether other repositories are allowed to use its workflow.

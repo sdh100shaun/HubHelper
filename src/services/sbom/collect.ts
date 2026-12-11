@@ -1,5 +1,5 @@
 /**
- * Collect HH-GH-022 data for `analyze`, using the control's own resolved
+ * Collect HH-GH-023 data for `analyze`, using the control's own resolved
  * parameters so collection and evaluation always agree.
  *
  * @module services/sbom/collect

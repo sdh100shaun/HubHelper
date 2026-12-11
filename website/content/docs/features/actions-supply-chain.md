@@ -1,5 +1,5 @@
 ---
-title: Actions Supply Chain (HH-GH-023)
+title: Actions Supply Chain (HH-GH-024)
 description: Check that the organisation's Actions policy restricts and pins actions, and that the actions in use are free of known advisories, come from their own repository and are maintained
 ---
 
@@ -8,7 +8,7 @@ description: Check that the organisation's Actions policy restricts and pins act
 Every GitHub Actions workflow runs third-party code: the actions and reusable workflows it names in `uses:`.
 A compromised or abandoned action runs with the workflow's token and secrets.
 
-Control **HH-GH-023 Actions policy and actions in use** checks two things:
+Control **HH-GH-024 Actions policy and actions in use** checks two things:
 
 1. **The organisation's Actions policy.** GitHub can already restrict which actions may run and require them
    to be pinned to a commit. HubHelper checks that these settings are on. It does **not** keep its own
@@ -111,7 +111,7 @@ Tailor them in your own profile; see [Bring Your Own Policy](/docs/features/brin
 ```yaml
 controls:
   tailoring:
-    - control-id: HH-GH-023
+    - control-id: HH-GH-024
       severity: high
       parameter-values:
         scan_repository_workflows: false
@@ -120,7 +120,7 @@ controls:
 
 ## Permissions and cost
 
-HH-GH-023 needs read access only.
+HH-GH-024 needs read access only.
 
 | Check | Fine-grained token or GitHub App permission |
 | --- | --- |
@@ -135,7 +135,7 @@ follow composite actions. These lookups are shared across every repository that 
 200 distinct actions are checked per run; `analyze` says how many more were found and not checked.
 
 To reduce the cost on a large organisation, set `scan_repository_workflows: false` or a lower `max_depth`. If
-your profile does not include HH-GH-023, none of these requests are made.
+your profile does not include HH-GH-024, none of these requests are made.
 
 ## Troubleshooting
 
@@ -162,6 +162,6 @@ only up to `max_depth`, and only if the token can read that repository.
 - Each action's finding has its own fingerprint (`action:<name>@<ref>`) in JSON output, so a newly risky
   action shows as a new finding.
 - It does not check whether a workflow is enabled or has run.
-- Polling `watch` uses the older analyser and does not run HH-GH-023. Use `analyze`.
+- Polling `watch` uses the older analyser and does not run HH-GH-024. Use `analyze`.
 - For the SBOM workflow every repository runs through an organisation ruleset, see
   [SBOM Coverage](/docs/features/sbom/).

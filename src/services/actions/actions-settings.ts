@@ -1,11 +1,11 @@
 /**
- * HH-GH-023 settings, read from the control's resolved parameters. Shared by
+ * HH-GH-024 settings, read from the control's resolved parameters. Shared by
  * data collection and the evaluator so both apply the same rules.
  *
  * @module services/actions/actions-settings
  */
 
-export const ACTIONS_CONTROL_ID = 'HH-GH-023';
+export const ACTIONS_CONTROL_ID = 'HH-GH-024';
 
 /** Bounds on `max_depth`: each level can multiply the requests made. */
 export const MIN_DEPTH = 1;
@@ -19,7 +19,7 @@ export interface ActionsSettings {
   maxDepth: number;
 }
 
-/** Read HH-GH-023 parameters with their defaults; `max_depth` is clamped to its bounds. */
+/** Read HH-GH-024 parameters with their defaults; `max_depth` is clamped to its bounds. */
 export function readActionsSettings(parameters: Record<string, unknown>): ActionsSettings {
   const depth = typeof parameters.max_depth === 'number' ? parameters.max_depth : 3;
   return {

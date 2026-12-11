@@ -26,7 +26,7 @@ const repo = (name: string, overrides: Partial<Repository> = {}): Repository => 
 
 describe('readActionsSettings', () => {
   it('applies defaults and clamps the depth', () => {
-    expect(ACTIONS_CONTROL_ID).toBe('HH-GH-023');
+    expect(ACTIONS_CONTROL_ID).toBe('HH-GH-024');
     expect(readActionsSettings({})).toEqual({
       requireRestrictedActions: true,
       requireShaPinningPolicy: true,

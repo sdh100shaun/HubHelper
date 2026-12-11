@@ -26,20 +26,20 @@ controls:
     - HH-GH-011
     - HH-GH-012
     - HH-GH-015
-    - HH-GH-022
     - HH-GH-023
+    - HH-GH-024
 
   # Tailor controls for stricter enforcement
   tailoring:
     # Only the organisation's ruleset-enforced SBOM workflow counts
-    - control-id: HH-GH-022
+    - control-id: HH-GH-023
       severity: high
       parameter-values:
         detection_sources:
           - org-ruleset
 
     # List the actions you allow rather than trusting every verified creator
-    - control-id: HH-GH-023
+    - control-id: HH-GH-024
       severity: high
       parameter-values:
         forbid_verified_creators_wildcard: true

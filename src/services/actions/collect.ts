@@ -1,5 +1,5 @@
 /**
- * Collect HH-GH-023 data for `analyze`: the organisation's Actions policy, the
+ * Collect HH-GH-024 data for `analyze`: the organisation's Actions policy, the
  * workflows of `<org>/.github` and (unless turned off) of every active
  * repository, and a check of each action they use.
  *
@@ -23,7 +23,7 @@ import { decodeFileContent } from './file-content.js';
 
 export { ACTIONS_CONTROL_ID } from './actions-settings.js';
 
-/** Workflow files read per repository, as for HH-GH-022. */
+/** Workflow files read per repository, as for HH-GH-023. */
 export const MAX_WORKFLOWS_PER_REPOSITORY = 30;
 const REPOSITORY_CONCURRENCY = 8;
 const WORKFLOW_DIRECTORY = '.github/workflows';

@@ -1,5 +1,5 @@
 /**
- * Parsing of `uses:` references and release versions for HH-GH-023.
+ * Parsing of `uses:` references and release versions for HH-GH-024.
  *
  * Pure helpers: no network access, so they are tested on their own.
  *

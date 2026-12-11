@@ -442,9 +442,9 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `security-pr-volume-evaluator.ts` — HH-GH-009: Meta-control for PR volume
   - `default-branch-protection-evaluator.ts` — HH-GH-021: Default branch protection (exports
     `branchProtectionGaps`, reused for `<org>/.github`)
-  - `sbom-presence-evaluator.ts` — HH-GH-022: SBOM generated or present (org ruleset, committed file, release
+  - `sbom-presence-evaluator.ts` — HH-GH-023: SBOM generated or present (org ruleset, committed file, release
     asset or repository workflow); organisation findings come from `context.sbomOrg`
-  - `actions-supply-chain-evaluator.ts` — HH-GH-023: Actions policy settings (restricted, SHA pinning
+  - `actions-supply-chain-evaluator.ts` — HH-GH-024: Actions policy settings (restricted, SHA pinning
     required) and risky actions in use; data from `context.actionsSupplyChain`
 
 - **reporters/** — Output formatters
@@ -465,13 +465,13 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `change-detector.ts` — Issue deduplication
   - `webhook-watch.ts` — `watch --mode webhook`: listens on the relay and prints or forwards alerts
   - `branch-protection-fetcher.ts` — Effective default-branch protection (classic + active rulesets)
-  - `sbom/` — HH-GH-022 data: `collect.ts` (`collectSbomData`, called by `analyze` only when
-    `engine.getControlParameters('HH-GH-022')` is defined), `sbom-org-fetcher.ts` (org rulesets and the workflow
+  - `sbom/` — HH-GH-023 data: `collect.ts` (`collectSbomData`, called by `analyze` only when
+    `engine.getControlParameters('HH-GH-023')` is defined), `sbom-org-fetcher.ts` (org rulesets and the workflow
     in `<org>/.github`), `sbom-fetcher.ts` (per-repository evidence), `sbom-files.ts` (pure helpers). Request
     failures record the HTTP status only; a repository that could not be read and has no evidence gets a low
     `sbom-not-assessed` finding. Evidence is written by repository authors, so it is checked, not trusted:
     committed files are read, only checked organisation rulesets count, and profile globs are limited
-  - `actions/` — HH-GH-023 data: `collect.ts` (`collectActionsData`, called by `analyze` only when the control is
+  - `actions/` — HH-GH-024 data: `collect.ts` (`collectActionsData`, called by `analyze` only when the control is
     in the profile; `describeActionsCollection` gives its status line), `actions-policy-fetcher.ts` (organisation
     Actions policy), `actions-supply-chain-fetcher.ts` (follows composite actions and reusable workflows; checks
     advisories, own-repository SHAs and archived repositories, cached per run, capped at 200 actions),

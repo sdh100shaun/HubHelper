@@ -1,5 +1,5 @@
 /**
- * SBOM file and workflow recognition for HH-GH-022.
+ * SBOM file and workflow recognition for HH-GH-023.
  *
  * Pure helpers: no network access, so they are shared by the repository and
  * organisation fetchers and tested on their own.
@@ -11,7 +11,7 @@ import { posix } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import type { SbomFormat, SbomSource } from '../../types/index.js';
 
-/** Every evidence source HH-GH-022 understands, in the default checking order. */
+/** Every evidence source HH-GH-023 understands, in the default checking order. */
 export const SBOM_SOURCES: readonly SbomSource[] = [
   'org-ruleset',
   'committed',

@@ -46,15 +46,15 @@ export interface Repository {
    * needs it (webhook compliance checks); controls report "not assessed" without it.
    */
   branch_protection?: BranchProtectionSnapshot;
-  /** Forked repositories; HH-GH-022 can skip them. */
+  /** Forked repositories; HH-GH-023 can skip them. */
   fork?: boolean;
   /** `public`, `private` or `internal`, from the organisation listing. */
   visibility?: string;
-  /** SBOM evidence. Only collected when HH-GH-022 is in the profile. */
+  /** SBOM evidence. Only collected when HH-GH-023 is in the profile. */
   sbom?: SbomSnapshot;
 }
 
-/** Where evidence of an SBOM was found (HH-GH-022). */
+/** Where evidence of an SBOM was found (HH-GH-023). */
 export type SbomSource = 'org-ruleset' | 'committed' | 'release-asset' | 'workflow';
 
 /** SBOM format, worked out from the file name or content; `unknown` when it cannot be told. */
@@ -92,7 +92,7 @@ export interface SbomRuleset {
   bypassActors: string[];
 }
 
-/** Organisation-wide SBOM setup (HH-GH-022), collected once per run. */
+/** Organisation-wide SBOM setup (HH-GH-023), collected once per run. */
 export interface SbomOrgSnapshot {
   org: string;
   /** Path of the SBOM workflow in `<org>/.github`. */
@@ -177,7 +177,7 @@ export type CopilotIssueType =
   | 'copilot-org-policy-drift'
   | 'copilot-unallocated-spend';
 
-/** Issue types raised by the SBOM control (HH-GH-022). */
+/** Issue types raised by the SBOM control (HH-GH-023). */
 export type SbomIssueType =
   | 'sbom-missing'
   | 'sbom-ruleset-missing'
@@ -188,7 +188,7 @@ export type SbomIssueType =
   | 'sbom-org-workflow-inaccessible'
   | 'sbom-not-assessed';
 
-/** The organisation's Actions policy, as HH-GH-023 reads it. */
+/** The organisation's Actions policy, as HH-GH-024 reads it. */
 export interface ActionsPolicySnapshot {
   enabledRepositories?: 'all' | 'none' | 'selected';
   allowedActions?: 'all' | 'local_only' | 'selected';
@@ -240,7 +240,7 @@ export interface ActionUsage {
   unavailable?: string;
 }
 
-/** HH-GH-023 data, collected once per run. */
+/** HH-GH-024 data, collected once per run. */
 export interface ActionsSupplyChainSnapshot {
   org: string;
   policy: ActionsPolicySnapshot;
@@ -253,7 +253,7 @@ export interface ActionsSupplyChainSnapshot {
   repositoriesNotScanned: string[];
 }
 
-/** HH-GH-023 issue types. */
+/** HH-GH-024 issue types. */
 export type ActionsIssueType =
   | 'actions-policy-unrestricted'
   | 'actions-policy-pinning-not-required'
@@ -262,22 +262,22 @@ export type ActionsIssueType =
 
 /** Control ID for each Actions supply-chain issue type. */
 export const ACTIONS_ISSUE_CONTROL_IDS: Record<ActionsIssueType, string> = {
-  'actions-policy-unrestricted': 'HH-GH-023',
-  'actions-policy-pinning-not-required': 'HH-GH-023',
-  'actions-policy-verified-creators': 'HH-GH-023',
-  'action-supply-chain-risk': 'HH-GH-023',
+  'actions-policy-unrestricted': 'HH-GH-024',
+  'actions-policy-pinning-not-required': 'HH-GH-024',
+  'actions-policy-verified-creators': 'HH-GH-024',
+  'action-supply-chain-risk': 'HH-GH-024',
 };
 
 /** Control ID for each SBOM issue type. */
 export const SBOM_ISSUE_CONTROL_IDS: Record<SbomIssueType, string> = {
-  'sbom-missing': 'HH-GH-022',
-  'sbom-ruleset-missing': 'HH-GH-022',
-  'sbom-ruleset-not-enforced': 'HH-GH-022',
-  'sbom-ruleset-unpinned': 'HH-GH-022',
-  'sbom-org-workflow-invalid': 'HH-GH-022',
-  'sbom-org-repo-unprotected': 'HH-GH-022',
-  'sbom-org-workflow-inaccessible': 'HH-GH-022',
-  'sbom-not-assessed': 'HH-GH-022',
+  'sbom-missing': 'HH-GH-023',
+  'sbom-ruleset-missing': 'HH-GH-023',
+  'sbom-ruleset-not-enforced': 'HH-GH-023',
+  'sbom-ruleset-unpinned': 'HH-GH-023',
+  'sbom-org-workflow-invalid': 'HH-GH-023',
+  'sbom-org-repo-unprotected': 'HH-GH-023',
+  'sbom-org-workflow-inaccessible': 'HH-GH-023',
+  'sbom-not-assessed': 'HH-GH-023',
 };
 
 /** Control ID for each Copilot issue type. */
