@@ -10,6 +10,7 @@ import type {
   WorkflowRun,
 } from '../types/index.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
+import { formatError } from '../utils/debug.js';
 import { getExternalApprovers, isSecurityRelated } from '../utils/security-utils.js';
 import { type AuthConfig, createGitHubClient } from './github-auth.js';
 
@@ -291,7 +292,7 @@ export class GitHubFetcher {
         });
       }
     } catch (error) {
-      console.error(`Error fetching PRs for ${repo.name}:`, error);
+      console.error(`Error fetching PRs for ${repo.name}:`, formatError(error));
     }
 
     return result;
@@ -346,7 +347,7 @@ export class GitHubFetcher {
           run_attempt: run.run_attempt || 1,
         }));
     } catch (error) {
-      console.warn(`Failed to fetch workflow runs for ${repo.name}:`, error);
+      console.warn(`Failed to fetch workflow runs for ${repo.name}:`, formatError(error));
       return [];
     }
   }
@@ -377,7 +378,7 @@ export class GitHubFetcher {
             })) || [],
         }));
     } catch (error) {
-      console.warn(`Failed to fetch jobs for run ${runId}:`, error);
+      console.warn(`Failed to fetch jobs for run ${runId}:`, formatError(error));
       return [];
     }
   }

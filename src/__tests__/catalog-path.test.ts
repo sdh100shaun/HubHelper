@@ -86,6 +86,25 @@ describe('resolveCatalogPath', () => {
     );
   });
 
+  it('accepts a catalog whose name starts with two dots', async () => {
+    writeFileSync(join(work, 'policies', '..catalog.yaml'), 'x: 1\n');
+    await expect(resolveCatalogPath('./..catalog.yaml', profilePath)).resolves.toBe(
+      join(work, 'policies', '..catalog.yaml')
+    );
+  });
+
+  it('does not reveal whether a file outside the allowed directories exists', async () => {
+    const missing = resolveCatalogPath('../../outside/missing.yaml', profilePath);
+    const present = resolveCatalogPath('../../outside/catalog.yaml', profilePath);
+    const [missingError, presentError] = await Promise.all([
+      missing.catch((e) => e),
+      present.catch((e) => e),
+    ]);
+    const withoutHref = (message: string) => message.replace(/"[^"]*"/, '"<href>"');
+    expect(withoutHref(missingError.message)).toBe(withoutHref(presentError.message));
+    expect(missingError.message).not.toContain('not found');
+  });
+
   it('reports a missing catalog without its absolute path', async () => {
     const error = await resolveCatalogPath('./missing.yaml', profilePath).catch((e) => e);
     expect(error).toBeInstanceOf(PolicyLoadError);

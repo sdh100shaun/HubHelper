@@ -1,6 +1,6 @@
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { RepositoryListManager } from '../services/repository-list-manager.js';
 
 describe('RepositoryListManager', () => {
@@ -245,6 +245,23 @@ describe('RepositoryListManager', () => {
       // The manager should initialize even with corrupted data
       // (tested implicitly by the shape validation in loadStorage)
       expect(manager.getAllLists().length).toBe(1);
+    });
+
+    it('logs an unreadable storage file without the stack trace and starts empty', () => {
+      mkdirSync(join(process.cwd(), '.gh-lists-test'), { recursive: true });
+      writeFileSync(testStoragePath, '{ not json');
+      const logError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      try {
+        const corrupted = new RepositoryListManager(testStoragePath);
+
+        expect(corrupted.getAllLists()).toEqual([]);
+        const logged = logError.mock.calls.flat().join(' ');
+        expect(logged).toContain('Error loading storage from');
+        expect(logged).not.toContain('    at ');
+      } finally {
+        logError.mockRestore();
+      }
     });
   });
 });

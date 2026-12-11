@@ -8,6 +8,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import type { RepositoryList, RepositoryListStorage } from '../types/index.js';
+import { formatError } from '../utils/debug.js';
 
 /**
  * RepositoryListManager
@@ -220,7 +221,7 @@ export class RepositoryListManager {
 
       return { lists: coercedLists };
     } catch (error) {
-      console.error(`Error loading storage from ${this.storagePath}:`, error);
+      console.error(`Error loading storage from ${this.storagePath}:`, formatError(error));
       return { lists: {} };
     }
   }

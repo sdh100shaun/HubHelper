@@ -106,7 +106,8 @@ const CATALOG_EXTENSIONS = new Set(['.yaml', '.yml']);
 /** True when `target` is `root` or inside it. Both must be absolute, real paths. */
 function isWithin(root: string, target: string): boolean {
   const relativePath = path.relative(root, target);
-  return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath));
+  const leavesRoot = relativePath === '..' || relativePath.startsWith(`..${path.sep}`);
+  return !leavesRoot && !path.isAbsolute(relativePath);
 }
 
 /**
@@ -127,6 +128,15 @@ export async function resolveCatalogPath(href: string, profilePath: string): Pro
     throw new PolicyLoadError(rejection, profilePath);
   }
 
+  const lexicalRoots = [profileDir, path.resolve(process.cwd())];
+  const realRoots = await Promise.all(lexicalRoots.map((root) => fs.realpath(root)));
+
+  // Check the location before touching the file, so a profile cannot use the
+  // "not found" message to learn whether files exist outside the allowed directories.
+  if (![...lexicalRoots, ...realRoots].some((root) => isWithin(root, catalogPath))) {
+    throw new PolicyLoadError(rejection, profilePath);
+  }
+
   let realCatalog: string;
   try {
     realCatalog = await fs.realpath(catalogPath);
@@ -138,8 +148,8 @@ export async function resolveCatalogPath(href: string, profilePath: string): Pro
     );
   }
 
-  const roots = await Promise.all([fs.realpath(profileDir), fs.realpath(process.cwd())]);
-  if (!roots.some((root) => isWithin(root, realCatalog))) {
+  // Check again after resolving symbolic links, which may point elsewhere.
+  if (!realRoots.some((root) => isWithin(root, realCatalog))) {
     throw new PolicyLoadError(rejection, profilePath);
   }
 

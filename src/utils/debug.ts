@@ -22,3 +22,15 @@ export function isDebugMode(): boolean {
   const fromEnv = process.env.HUBHELPER_DEBUG?.trim().toLowerCase();
   return debugFlag || (fromEnv !== undefined && TRUTHY.has(fromEnv));
 }
+
+/**
+ * Text for logging a caught error: the message only, or the stack trace in
+ * debug mode. Use this instead of passing an Error to `console.*`, which
+ * always prints the stack.
+ */
+export function formatError(error: unknown): string {
+  if (error instanceof Error) {
+    return isDebugMode() && error.stack ? error.stack : error.message;
+  }
+  return String(error);
+}

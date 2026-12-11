@@ -99,6 +99,8 @@ docs(readme): update installation instructions
 - Technical terms, CLI command names (`analyze`), JSON field names, and code remain unchanged
 
 ### Error Handling
+- Log caught errors with `formatError(error)` from `src/utils/debug.ts`; never pass an `Error` object to `console.*`,
+  which prints its stack trace (and so internal paths) even outside debug mode
 - Always handle errors gracefully
 - Provide meaningful error messages
 - Log errors without exposing sensitive data
@@ -481,7 +483,8 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `html-sanitizer.ts` — XSS prevention
   - `security-utils.ts` — Shared `isSecurityRelated()` helper (keyword/label/file detection)
   - `debug.ts` — Debug mode (global `--debug` or `HUBHELPER_DEBUG=1`); `ConsoleReporter.printError` only prints stack
-    traces when it is on
+    traces when it is on. Log caught errors with `formatError(error)`, never by passing the `Error` to `console.*`
+    (Node then always prints the stack)
 
 - **types/index.ts** — Core interfaces: `Repository`, `PullRequest`, `Workflow`, `SecurityIssue`, `AnalysisResult`, `OrganizationActivity`, `GitHubEvent`, `StreamConfig`, `StreamEventResult`
 

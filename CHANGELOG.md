@@ -44,8 +44,9 @@ All notable changes to HubHelper are recorded here. The format follows
 - A policy profile's `catalog-ref.href` must now point to a `.yaml`/`.yml` file inside the profile's own directory or
   the current directory, with symbolic links resolved first. Previously a profile could load a catalogue from
   anywhere on disk. The bundled profiles are unaffected.
-- Error output no longer prints stack traces, which exposed install and source paths. Use the new global `--debug`
-  flag, or set `HUBHELPER_DEBUG=1`, to show them.
+- Error output no longer prints stack traces, which exposed install and source paths. This covers command errors
+  and the warnings logged when a GitHub request or a control evaluation fails. Use the new global `--debug` flag, or
+  set `HUBHELPER_DEBUG=1`, to show them.
 
 ### Removed
 

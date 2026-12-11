@@ -31,6 +31,7 @@ import type {
 
 // Ensure evaluators are registered
 import '../evaluators/index.js';
+import { formatError } from '../utils/debug.js';
 
 export interface PolicyEngineResult {
   /** Issues from active controls — included in compliance reports and fail-threshold. */
@@ -132,7 +133,7 @@ export class PolicyEngine {
           }
         }
       } catch (error) {
-        console.error(`Error evaluating control ${control.id}:`, error);
+        console.error(`Error evaluating control ${control.id}:`, formatError(error));
         throw new EvaluatorError(
           `Failed to evaluate control ${control.id}: ${error instanceof Error ? error.message : 'Unknown error'}`,
           control.id,

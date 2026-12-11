@@ -120,6 +120,9 @@ A policy profile names its catalogue in `catalog-ref.href`. HubHelper only loads
 check, so a link cannot point outside those directories. This stops a profile from an untrusted source loading
 controls and severities from elsewhere on disk.
 
+Because the current directory is one of the allowed places, run HubHelper from your project or policy directory, not
+from a broad directory such as your home directory or `/`.
+
 ```yaml
 catalog-ref:
   href: ./catalog.yaml          # ✅ beside the profile
@@ -129,7 +132,8 @@ catalog-ref:
 
 ### 3. Error Output
 
-Error messages are printed without stack traces by default, because stack traces show install and source paths.
+Error messages, including warnings logged while fetching from GitHub or evaluating a control, are printed without
+stack traces by default, because stack traces show install and source paths.
 To see them when diagnosing a problem, add the global `--debug` flag or set `HUBHELPER_DEBUG=1`:
 
 ```bash

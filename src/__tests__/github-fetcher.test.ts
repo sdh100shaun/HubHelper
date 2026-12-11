@@ -1,4 +1,5 @@
 import { GitHubFetcher } from '../services/github-fetcher';
+import { setDebugMode } from '../utils/debug';
 
 // Mock Octokit
 const mockListForOrg = jest.fn();
@@ -10,6 +11,8 @@ const mockGetPull = jest.fn();
 const mockListFiles = jest.fn();
 const mockListReviews = jest.fn();
 const mockRequest = jest.fn();
+const mockListRuns = jest.fn();
+const mockListJobs = jest.fn();
 const mockPaginate = jest.fn(async (method, options) => (await method(options)).data);
 
 jest.mock('@octokit/rest', () => {
@@ -23,6 +26,8 @@ jest.mock('@octokit/rest', () => {
     actions: {
       getGithubActionsPermissionsRepository: mockGetGithubActionsPermissions,
       listRepoWorkflows: mockListRepoWorkflows,
+      listWorkflowRunsForRepo: mockListRuns,
+      listJobsForWorkflowRun: mockListJobs,
     },
     pulls: {
       list: mockListPulls,
@@ -807,6 +812,129 @@ describe('GitHubFetcher', () => {
         'Review data unavailable for test-org/repo1#1; approval status is unknown.'
       );
       warnSpy.mockRestore();
+    });
+  });
+  describe('workflow runs, jobs and error logging', () => {
+    const activeRepo = { name: 'active', full_name: 'test-org/active', private: false };
+    let warn: jest.SpyInstance;
+    let error: jest.SpyInstance;
+    const apiError = () => {
+      const e = new Error('Server Error');
+      e.stack = 'Error: Server Error\n    at /install/path/octokit.js:1:1';
+      return e;
+    };
+    const logged = (spy: jest.SpyInstance) => spy.mock.calls.flat().join(' ');
+
+    beforeEach(async () => {
+      warn = jest.spyOn(console, 'warn').mockImplementation();
+      error = jest.spyOn(console, 'error').mockImplementation();
+      mockListForOrg.mockResolvedValueOnce({
+        data: [{ ...activeRepo, pushed_at: new Date().toISOString() }],
+      });
+      mockGetGithubActionsPermissions.mockResolvedValue({ data: { enabled: false } });
+      mockGetRepo.mockResolvedValue({ data: {} });
+      await fetcher.getRepositories(false);
+    });
+
+    afterEach(() => {
+      setDebugMode(false);
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it('maps completed workflow runs inside the lookback window', async () => {
+      const recent = new Date().toISOString();
+      mockListRuns.mockResolvedValueOnce({
+        data: {
+          workflow_runs: [
+            {
+              id: 1,
+              name: 'CI',
+              head_branch: 'main',
+              head_sha: 'abc',
+              status: 'completed',
+              conclusion: 'failure',
+              created_at: recent,
+              updated_at: recent,
+              workflow_id: 9,
+              run_number: 3,
+              event: 'push',
+            },
+            { id: 2, name: null, created_at: '2000-01-01T00:00:00Z' },
+          ],
+        },
+      });
+
+      const runs = await fetcher.getRecentWorkflowRuns(7);
+
+      expect(runs).toHaveLength(1);
+      expect(runs[0]).toMatchObject({
+        id: 1,
+        repository: 'test-org/active',
+        workflow_name: 'CI',
+        run_attempt: 1,
+      });
+    });
+
+    it('logs a failed workflow run fetch without the stack trace', async () => {
+      mockListRuns.mockRejectedValueOnce(apiError());
+
+      await expect(fetcher.getRecentWorkflowRuns(7)).resolves.toEqual([]);
+      expect(logged(warn)).toContain('Failed to fetch workflow runs for active: Server Error');
+      expect(logged(warn)).not.toContain('/install/path');
+    });
+
+    it('includes the stack trace in debug mode', async () => {
+      setDebugMode(true);
+      mockListRuns.mockRejectedValueOnce(apiError());
+
+      await fetcher.getRecentWorkflowRuns(7);
+      expect(logged(warn)).toContain('/install/path/octokit.js');
+    });
+
+    it('returns only failed jobs for a run', async () => {
+      mockListJobs.mockResolvedValueOnce({
+        data: {
+          jobs: [
+            {
+              id: 10,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'failure',
+              started_at: 'a',
+              completed_at: 'b',
+              steps: [{ name: 'npm test', status: 'completed', conclusion: 'failure' }],
+            },
+            { id: 11, name: 'lint', status: 'completed', conclusion: 'success' },
+          ],
+        },
+      });
+
+      const jobs = await fetcher.getFailedJobDetails(5, 'active');
+
+      expect(jobs).toEqual([
+        expect.objectContaining({
+          id: 10,
+          run_id: 5,
+          steps: [{ name: 'npm test', status: 'completed', conclusion: 'failure' }],
+        }),
+      ]);
+    });
+
+    it('logs a failed job fetch without the stack trace', async () => {
+      mockListJobs.mockRejectedValueOnce(apiError());
+
+      await expect(fetcher.getFailedJobDetails(5, 'active')).resolves.toEqual([]);
+      expect(logged(warn)).toContain('Failed to fetch jobs for run 5: Server Error');
+      expect(logged(warn)).not.toContain('/install/path');
+    });
+
+    it('logs a failed pull request fetch without the stack trace', async () => {
+      mockListPulls.mockRejectedValueOnce(apiError());
+
+      await expect(fetcher.getRecentPullRequests(7)).resolves.toEqual([]);
+      expect(logged(error)).toContain('Error fetching PRs for active: Server Error');
+      expect(logged(error)).not.toContain('/install/path');
     });
   });
 });
