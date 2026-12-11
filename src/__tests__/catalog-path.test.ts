@@ -60,7 +60,7 @@ describe('resolveCatalogPath', () => {
 
   it('rejects a relative path that leaves both allowed directories', async () => {
     await expect(resolveCatalogPath('../../outside/catalog.yaml', profilePath)).rejects.toThrow(
-      /must be a \.yaml or \.yml file in the profile's directory or the current directory/
+      /must be an existing \.yaml or \.yml file in the profile's directory or the current directory/
     );
   });
 
@@ -73,7 +73,7 @@ describe('resolveCatalogPath', () => {
   it('rejects a symbolic link that points outside the allowed directories', async () => {
     symlinkSync(outsideCatalog, join(work, 'policies', 'linked.yaml'));
     await expect(resolveCatalogPath('./linked.yaml', profilePath)).rejects.toThrow(
-      /must be a \.yaml or \.yml file/
+      /must be an existing \.yaml or \.yml file/
     );
   });
 
@@ -126,10 +126,35 @@ describe('resolveCatalogPath', () => {
     ).resolves.toBe(join(work, 'policies', 'catalog.yaml'));
   });
 
-  it('reports a missing catalog without its absolute path', async () => {
+  it('reports a missing catalog with the same message, without its absolute path', async () => {
     const error = await resolveCatalogPath('./missing.yaml', profilePath).catch((e) => e);
     expect(error).toBeInstanceOf(PolicyLoadError);
-    expect(error.message).toBe('Catalog not found: ./missing.yaml');
+    expect(error.message).toBe(
+      'Catalog reference "./missing.yaml" must be an existing .yaml or .yml file in the ' +
+        "profile's directory or the current directory"
+    );
+  });
+
+  it('gives the same message for dangling, looping and outside links', async () => {
+    const policies = join(work, 'policies');
+    symlinkSync(outsideCatalog, join(policies, 'present.yaml'));
+    symlinkSync(join(root, 'outside', 'absent'), join(policies, 'absent.yaml'));
+    symlinkSync(join(policies, 'loop-b.yaml'), join(policies, 'loop-a.yaml'));
+    symlinkSync(join(policies, 'loop-a.yaml'), join(policies, 'loop-b.yaml'));
+    symlinkSync(join(root, 'no-such-dir'), join(policies, 'gone'));
+
+    const hrefs = ['./present.yaml', './absent.yaml', './loop-a.yaml', './gone/x.yaml'];
+    const messages = await Promise.all(
+      hrefs.map((href) =>
+        resolveCatalogPath(href, profilePath).then(
+          () => 'accepted',
+          (e: Error) => e.message.replace(/"[^"]*"/, '"<href>"')
+        )
+      )
+    );
+
+    expect(new Set(messages).size).toBe(1);
+    expect(messages[0]).toContain('must be an existing .yaml or .yml file');
   });
 
   it('stops PolicyEngine.loadPolicy from loading a catalog outside the allowed directories', async () => {

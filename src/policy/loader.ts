@@ -139,14 +139,17 @@ async function realLocation(target: string): Promise<{ real: string; exists: boo
  * directory or the current working directory. Without this, a profile from
  * an untrusted source could load controls and severities from anywhere on
  * disk. Symbolic links are followed before the check, so a link inside an
- * allowed directory cannot point outside it. The location is checked before
- * the file's existence is reported, so a profile cannot use "not found" to
- * learn whether files exist outside the allowed directories.
+ * allowed directory cannot point outside it.
+ *
+ * Every failure (wrong type, outside the allowed directories, missing, or a
+ * link that dangles, loops or cannot be read) gives the same message. A
+ * separate "not found" message would let a profile use links to learn whether
+ * files exist elsewhere on disk.
  */
 export async function resolveCatalogPath(href: string, profilePath: string): Promise<string> {
   const profileDir = path.dirname(path.resolve(profilePath));
   const catalogPath = path.resolve(profileDir, href);
-  const rejection = `Catalog reference "${href}" must be a .yaml or .yml file in the profile's directory or the current directory`;
+  const rejection = `Catalog reference "${href}" must be an existing .yaml or .yml file in the profile's directory or the current directory`;
 
   if (href.includes('\0') || !CATALOG_EXTENSIONS.has(path.extname(catalogPath).toLowerCase())) {
     throw new PolicyLoadError(rejection, profilePath);
@@ -157,11 +160,8 @@ export async function resolveCatalogPath(href: string, profilePath: string): Pro
   );
   const catalog = await realLocation(catalogPath);
 
-  if (!roots.some((root) => isWithin(root, catalog.real))) {
+  if (!catalog.exists || !roots.some((root) => isWithin(root, catalog.real))) {
     throw new PolicyLoadError(rejection, profilePath);
-  }
-  if (!catalog.exists) {
-    throw new PolicyLoadError(`Catalog not found: ${href}`, profilePath);
   }
 
   return catalog.real;

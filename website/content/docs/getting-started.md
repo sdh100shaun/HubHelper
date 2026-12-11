@@ -388,9 +388,12 @@ the file is valid YAML that references the catalogue.
 
 ### Catalogue Reference Errors
 
-**Error**: "Catalog reference ... must be a .yaml or .yml file in the profile's directory or the current directory"
+**Error**: "Catalog reference ... must be an existing .yaml or .yml file in the profile's directory or the current
+directory"
 
-**Solution**: Your profile's `catalog-ref.href` points outside the allowed directories. Copy the catalogue beside the
+**Solution**: Your profile's `catalog-ref.href` points to a file that does not exist, or that is outside the allowed
+directories. The message is the same in both cases on purpose, so a profile cannot use it to find out which files
+exist on your machine. Check the path for typos. Copy the catalogue beside the
 profile, or into the directory you run HubHelper from, and use a relative path such as `./catalog.yaml`.
 
 ### Seeing More Detail
