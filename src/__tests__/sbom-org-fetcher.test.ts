@@ -112,10 +112,12 @@ describe('fetchSbomOrgSnapshot', () => {
     );
     const snapshot = await fetchSbomOrgSnapshot(octokit, 'acme', OPTIONS);
     expect(snapshot.orgRepoId).toBeUndefined();
-    expect(snapshot.workflowProblems).toEqual(['acme/.github does not exist']);
+    expect(snapshot.workflowProblems).toEqual([
+      'acme/.github does not exist, or the token cannot see it',
+    ]);
   });
 
-  it('passes on unexpected errors reading <org>/.github', async () => {
+  it('records, rather than throws, unexpected errors reading <org>/.github', async () => {
     const { octokit } = fakeOctokit(
       routes({
         'GET /repos/{owner}/{repo}': () => {
@@ -123,7 +125,9 @@ describe('fetchSbomOrgSnapshot', () => {
         },
       })
     );
-    await expect(fetchSbomOrgSnapshot(octokit, 'acme', OPTIONS)).rejects.toThrow('HTTP 500');
+    const snapshot = await fetchSbomOrgSnapshot(octokit, 'acme', OPTIONS);
+    expect(snapshot.orgRepoUnavailable).toBe('acme/.github: HTTP 500');
+    expect(snapshot.workflowProblems).toEqual([]);
   });
 
   it('records unavailable rulesets and checks the default branch instead', async () => {
@@ -157,6 +161,35 @@ describe('fetchSbomOrgSnapshot', () => {
       pin: 'refs/heads/main',
       bypassActors: [],
     });
+  });
+
+  it('treats a ref that looks like a commit SHA as a branch or tag', async () => {
+    const { octokit } = fakeOctokit(
+      routes({
+        'GET /orgs/{org}/rulesets/{ruleset_id}': () =>
+          ruleset({}, { sha: undefined, ref: 'b'.repeat(40) }),
+      })
+    );
+    const snapshot = await fetchSbomOrgSnapshot(octokit, 'acme', OPTIONS);
+    expect(snapshot.rulesets[0]).toMatchObject({ pinnedBy: 'ref', pin: 'b'.repeat(40) });
+  });
+
+  it('keeps the rulesets it could read when one cannot be read', async () => {
+    const { octokit } = fakeOctokit(
+      routes({
+        'GET /orgs/{org}/rulesets': () => [
+          { id: 7, target: 'branch' },
+          { id: 9, target: 'branch' },
+        ],
+        'GET /orgs/{org}/rulesets/{ruleset_id}': ({ ruleset_id }) => {
+          if (ruleset_id === 9) throw httpError(502);
+          return ruleset();
+        },
+      })
+    );
+    const snapshot = await fetchSbomOrgSnapshot(octokit, 'acme', OPTIONS);
+    expect(snapshot.rulesets.map((r) => r.id)).toEqual([7]);
+    expect(snapshot.rulesetsUnavailable).toBe('organisation ruleset 9: HTTP 502');
   });
 
   it('ignores rulesets that require other workflows', async () => {

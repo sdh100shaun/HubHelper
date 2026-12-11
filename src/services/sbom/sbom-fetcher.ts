@@ -9,6 +9,11 @@
  * `incomplete` when no evidence was found, so it is reported as not assessed
  * rather than as missing an SBOM.
  *
+ * Files and workflows are written by repository authors, so evidence is
+ * checked rather than taken on trust: committed SBOMs are read and their
+ * format taken from the content, workflows must run on a recurring event, and
+ * only rules from organisation rulesets count as `org-ruleset` evidence.
+ *
  * @module services/sbom/sbom-fetcher
  */
 
@@ -29,11 +34,14 @@ import {
   isWorkflowFile,
   matchesSbomFile,
   parseWorkflow,
+  RECURRING_WORKFLOW_TRIGGERS,
 } from './sbom-files.js';
 
 /** Upper bounds on per-repository reads, so one very large repository cannot dominate a run. */
 export const MAX_WORKFLOW_FILES = 30;
 export const MAX_CONTENT_SNIFFS = 3;
+/** Files larger than this are not returned by the contents API; their format is taken from the name. */
+export const MAX_READABLE_FILE_BYTES = 1_000_000;
 
 export interface SbomRepoOptions {
   sources: readonly SbomSource[];
@@ -49,15 +57,20 @@ export interface SbomRepoOptions {
 interface TreeEntry {
   path?: string;
   type?: string;
+  size?: number;
 }
 
 interface Tree {
   entries: TreeEntry[];
   truncated: boolean;
+  /** Commit the tree was read at; files are read at the same commit. */
+  sha?: string;
 }
 
 interface BranchRule {
   type: string;
+  ruleset_source_type?: string;
+  ruleset_id?: number;
   parameters?: { workflows?: { repository_id?: number; path?: string }[] };
 }
 
@@ -86,8 +99,8 @@ class RepositoryReader {
         'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
         { owner: this.owner, repo: this.name, tree_sha: this.branch, recursive: '1' }
       );
-      const tree = data as { tree?: TreeEntry[]; truncated?: boolean };
-      this.tree = { entries: tree.tree ?? [], truncated: tree.truncated === true };
+      const tree = data as { sha?: string; tree?: TreeEntry[]; truncated?: boolean };
+      this.tree = { entries: tree.tree ?? [], truncated: tree.truncated === true, sha: tree.sha };
     } catch (error) {
       // 409: the repository is empty.
       if (httpStatus(error) === 409) throw new EmptyRepositoryError();
@@ -97,13 +110,14 @@ class RepositoryReader {
     return this.tree;
   }
 
+  /** Read a file at the commit the tree was read at, so a push in between cannot change the answer. */
   async readFile(path: string): Promise<string | undefined> {
     try {
       const { data } = await this.octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
         owner: this.owner,
         repo: this.name,
         path,
-        ref: this.branch,
+        ref: this.tree?.sha ?? this.branch,
       });
       const file = data as { content?: string; encoding?: string };
       if (typeof file.content !== 'string') return undefined;
@@ -142,15 +156,25 @@ async function fromOrgRuleset(
     }),
   }));
 
-  const required = (rules ?? []).some(
-    (rule) =>
-      rule.type === 'workflows' &&
-      rule.parameters?.workflows?.some(
-        (workflow) =>
-          workflow.repository_id === orgWorkflow.repositoryId && workflow.path === orgWorkflow.path
-      )
-  );
-  return required ? [{ source: 'org-ruleset', location: orgWorkflow.path, format: 'unknown' }] : [];
+  // Repository rulesets also appear here. A repository administrator chooses
+  // their commit and can remove them, so only organisation rulesets count.
+  return (rules ?? [])
+    .filter(
+      (rule) =>
+        rule.type === 'workflows' &&
+        rule.ruleset_source_type === 'Organization' &&
+        rule.parameters?.workflows?.some(
+          (workflow) =>
+            workflow.repository_id === orgWorkflow.repositoryId &&
+            workflow.path === orgWorkflow.path
+        )
+    )
+    .map((rule) => ({
+      source: 'org-ruleset' as const,
+      location: orgWorkflow.path,
+      format: 'unknown' as const,
+      rulesetId: rule.ruleset_id,
+    }));
 }
 
 async function fromCommittedFiles(
@@ -159,20 +183,26 @@ async function fromCommittedFiles(
 ): Promise<SbomEvidence[]> {
   const tree = await reader.getTree();
   const candidates = tree.entries.filter(
-    (entry): entry is { path: string; type: string } =>
+    (entry): entry is { path: string; type: string; size?: number } =>
       entry.type === 'blob' &&
       typeof entry.path === 'string' &&
+      entry.size !== 0 &&
       matchesSbomFile(entry.path, options.filePatterns)
   );
 
-  let sniffs = 0;
-  for (const { path } of candidates) {
-    let format = formatFromName(path);
-    if (format === 'unknown' && !options.acceptedFormats.includes('unknown')) {
-      if (sniffs >= MAX_CONTENT_SNIFFS) continue;
-      sniffs++;
+  let reads = 0;
+  for (const { path, size } of candidates) {
+    let format: SbomFormat;
+    if (size !== undefined && size > MAX_READABLE_FILE_BYTES) {
+      // Too large for the contents API; a file this size is unlikely to be a placeholder.
+      format = formatFromName(path);
+    } else {
+      // A name alone is not evidence: an empty or unrelated file could carry it.
+      if (reads >= MAX_CONTENT_SNIFFS) break;
+      reads++;
       const content = await reader.readFile(path);
-      if (content !== undefined) format = formatFromContent(content);
+      if (content === undefined || content.trim().length === 0) continue;
+      format = formatFromContent(content);
     }
     if (options.acceptedFormats.includes(format)) {
       return [{ source: 'committed', location: path, format }];
@@ -207,22 +237,48 @@ async function fromReleaseAssets(
 
 async function fromOwnWorkflows(
   reader: RepositoryReader,
+  octokit: Octokit,
   options: SbomRepoOptions
 ): Promise<SbomEvidence[]> {
   const tree = await reader.getTree();
-  const workflowFiles = tree.entries
-    .map((entry) => entry.path)
+  // A truncated tree may leave out .github/workflows, so list that directory directly.
+  const paths = tree.truncated
+    ? await listWorkflowDirectory(reader, octokit)
+    : tree.entries.map((entry) => entry.path);
+  const workflowFiles = paths
     .filter((path): path is string => typeof path === 'string' && isWorkflowFile(path))
     .slice(0, MAX_WORKFLOW_FILES);
 
   for (const path of workflowFiles) {
     const content = await reader.readFile(path);
     const workflow = content === undefined ? undefined : parseWorkflow(content);
-    if (workflow && generatesSbom(workflow, options.workflowGenerators)) {
+    if (
+      workflow?.triggers.some((trigger) => RECURRING_WORKFLOW_TRIGGERS.includes(trigger)) &&
+      generatesSbom(workflow, options.workflowGenerators)
+    ) {
       return [{ source: 'workflow', location: path, format: 'unknown' }];
     }
   }
   return [];
+}
+
+async function listWorkflowDirectory(
+  reader: RepositoryReader,
+  octokit: Octokit
+): Promise<(string | undefined)[]> {
+  const entries = await reader.request<{ path?: string; type?: string }[]>(
+    'workflow directory',
+    () =>
+      octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
+        owner: reader.owner,
+        repo: reader.name,
+        path: '.github/workflows',
+        ref: reader.branch,
+      })
+  );
+  return Array.isArray(entries)
+    ? entries.filter((entry) => entry.type === 'file').map((entry) => entry.path)
+    : [];
 }
 
 async function readHasDependencies(
@@ -266,8 +322,7 @@ export async function fetchSbomSnapshot(
       } else if (source === 'release-asset') {
         evidence.push(...(await fromReleaseAssets(reader, octokit, options)));
       } else if (source === 'workflow') {
-        evidence.push(...(await fromOwnWorkflows(reader, options)));
-        truncated = truncated || (await reader.getTree()).truncated;
+        evidence.push(...(await fromOwnWorkflows(reader, octokit, options)));
       }
       if (evidence.length > 0) return { evidence };
     }

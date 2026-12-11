@@ -665,14 +665,15 @@ controls:
       - id: accepted_formats
         label: SBOM formats that count for committed files and release assets
         description: >
-          Any of spdx, cyclonedx, unknown. "unknown" accepts files whose names
-          match file_patterns but whose format cannot be told, such as sbom.json.
+          Any of spdx, cyclonedx, unknown. Committed files are read and their
+          format taken from the content. "unknown" also accepts non-empty files
+          whose format cannot be told; it is off by default so that a file is
+          not accepted on its name alone.
         type: string-array
         item-type: string
         default:
           - spdx
           - cyclonedx
-          - unknown
       - id: file_patterns
         label: Glob patterns for committed SBOM files and release assets
         type: string-array

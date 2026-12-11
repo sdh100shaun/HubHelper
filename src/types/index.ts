@@ -65,6 +65,8 @@ export interface SbomEvidence {
   /** Ruleset ID, file path, release asset name or workflow path. */
   location: string;
   format: SbomFormat;
+  /** For `org-ruleset` evidence: the organisation ruleset that requires the workflow. */
+  rulesetId?: number;
 }
 
 /** SBOM evidence for one repository. */
@@ -108,6 +110,8 @@ export interface SbomOrgSnapshot {
   orgRepoProtectionGaps: string[];
   /** Why `<org>/.github`'s protection could not be read. */
   orgRepoProtectionUnavailable?: string;
+  /** Why `<org>/.github` itself could not be read (other than "not found"); the ruleset source is then not assessed. */
+  orgRepoUnavailable?: string;
   /** Actions access level of `<org>/.github` (`none`, `organization`, `enterprise`, `user`). */
   accessLevel?: string;
 }
@@ -179,7 +183,8 @@ export type SbomIssueType =
   | 'sbom-ruleset-unpinned'
   | 'sbom-org-workflow-invalid'
   | 'sbom-org-repo-unprotected'
-  | 'sbom-org-workflow-inaccessible';
+  | 'sbom-org-workflow-inaccessible'
+  | 'sbom-not-assessed';
 
 /** Control ID for each SBOM issue type. */
 export const SBOM_ISSUE_CONTROL_IDS: Record<SbomIssueType, string> = {
@@ -190,6 +195,7 @@ export const SBOM_ISSUE_CONTROL_IDS: Record<SbomIssueType, string> = {
   'sbom-org-workflow-invalid': 'HH-GH-022',
   'sbom-org-repo-unprotected': 'HH-GH-022',
   'sbom-org-workflow-inaccessible': 'HH-GH-022',
+  'sbom-not-assessed': 'HH-GH-022',
 };
 
 /** Control ID for each Copilot issue type. */

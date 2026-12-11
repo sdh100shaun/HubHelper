@@ -9,9 +9,12 @@ import {
   httpStatus,
   isCommitSha,
   isWorkflowFile,
+  MAX_FILE_PATTERNS,
   matchesSbomFile,
   parseWorkflow,
   RULESET_WORKFLOW_TRIGGERS,
+  stripShellComments,
+  unsafeFilePatternReason,
 } from '../services/sbom/sbom-files.js';
 import { readSbomSettings } from '../services/sbom/sbom-settings.js';
 
@@ -170,5 +173,37 @@ describe('shipped organisation templates', () => {
     const workflow = ruleset.rules[0].parameters.workflows[0];
     expect(workflow.path).toBe('.github/workflows/sbom.yml');
     expect(isCommitSha(workflow.sha)).toBe(true);
+  });
+});
+
+describe('SBOM file hardening', () => {
+  it('finds files inside dot directories but not in test or vendored directories', () => {
+    const patterns = ['**/sbom.json', '**/*.spdx.json'];
+    expect(matchesSbomFile('.sbom/sbom.json', patterns)).toBe(true);
+    expect(matchesSbomFile('.github/app.spdx.json', patterns)).toBe(true);
+    expect(matchesSbomFile('.sbom/other.json', patterns)).toBe(false);
+    expect(matchesSbomFile('test/fixtures/sbom.json', patterns)).toBe(false);
+    expect(matchesSbomFile('src/__tests__/a.spdx.json', patterns)).toBe(false);
+    expect(matchesSbomFile('vendor/x/sbom.json', patterns)).toBe(false);
+  });
+
+  it.each([
+    ['**/sbom.json', undefined],
+    ['**/{a,b}.json', 'uses braces or extglob groups, which are not supported'],
+    ['@(a|b).json', 'uses braces or extglob groups, which are not supported'],
+  ])('checks pattern %p', (pattern, reason) => {
+    expect(unsafeFilePatternReason(pattern)).toBe(reason);
+  });
+
+  it('drops unsafe patterns when reading settings, since collection runs before validation', () => {
+    const many = Array.from({ length: MAX_FILE_PATTERNS + 5 }, (_, i) => `**/s${i}.json`);
+    expect(
+      readSbomSettings({ file_patterns: ['**/{1..200000}.json', '**/bom.json'] }).filePatterns
+    ).toEqual(['**/bom.json']);
+    expect(readSbomSettings({ file_patterns: many }).filePatterns).toHaveLength(MAX_FILE_PATTERNS);
+  });
+
+  it('strips shell comments but keeps a # inside a word', () => {
+    expect(stripShellComments('echo hi # syft\n# syft .\nurl=a#b')).toBe('echo hi \n\nurl=a#b');
   });
 });

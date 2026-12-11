@@ -6,7 +6,12 @@
  */
 
 import type { SbomFormat, SbomSource } from '../../types/index.js';
-import { SBOM_FORMATS, SBOM_SOURCES } from './sbom-files.js';
+import {
+  MAX_FILE_PATTERNS,
+  SBOM_FORMATS,
+  SBOM_SOURCES,
+  unsafeFilePatternReason,
+} from './sbom-files.js';
 
 export const SBOM_CONTROL_ID = 'HH-GH-022';
 
@@ -28,7 +33,11 @@ function stringArray(value: unknown): string[] {
     : [];
 }
 
-/** Read HH-GH-022 parameters, keeping only recognised sources and formats. */
+/**
+ * Read HH-GH-022 parameters, keeping only recognised sources and formats and safe file patterns.
+ * Collection runs before the evaluator validates parameters, so unsafe patterns are dropped here
+ * too; the evaluator then rejects the profile with a reason.
+ */
 export function readSbomSettings(parameters: Record<string, unknown>): SbomSettings {
   const sources = stringArray(parameters.detection_sources).filter((source): source is SbomSource =>
     (SBOM_SOURCES as readonly string[]).includes(source)
@@ -44,7 +53,9 @@ export function readSbomSettings(parameters: Record<string, unknown>): SbomSetti
         : '.github/workflows/sbom.yml',
     requireShaPinnedRuleset: parameters.require_sha_pinned_ruleset !== false,
     acceptedFormats: formats,
-    filePatterns: stringArray(parameters.file_patterns),
+    filePatterns: stringArray(parameters.file_patterns)
+      .filter((pattern) => unsafeFilePatternReason(pattern) === undefined)
+      .slice(0, MAX_FILE_PATTERNS),
     workflowGenerators: stringArray(parameters.workflow_generators),
     skipWithoutDependencies: parameters.skip_without_dependencies !== false,
     skipForks: parameters.skip_forks !== false,

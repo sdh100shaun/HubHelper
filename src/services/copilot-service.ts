@@ -322,6 +322,8 @@ ${snippetSection}`;
         `${i.description}. The shared SBOM workflow runs in every repository, so its own repository must be protected against unreviewed changes.`,
       'sbom-org-workflow-inaccessible': (i) =>
         `${i.description}. Allow access from repositories in the organisation so the ruleset can run it.`,
+      'sbom-not-assessed': (i) =>
+        `${i.description}. HubHelper could not finish checking this repository, so it is neither passed nor reported as missing an SBOM; check the token's access and run again.`,
       'copilot-idle-seat': (i) =>
         `A Copilot seat has had no activity for ${i.details.idle_days ?? 'an unknown number of'} days. Reclaim it or check whether the person needs help getting started.`,
       'copilot-public-code-matching': (i) =>

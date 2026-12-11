@@ -466,7 +466,9 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `sbom/` — HH-GH-022 data: `collect.ts` (`collectSbomData`, called by `analyze` only when
     `engine.getControlParameters('HH-GH-022')` is defined), `sbom-org-fetcher.ts` (org rulesets and the workflow
     in `<org>/.github`), `sbom-fetcher.ts` (per-repository evidence), `sbom-files.ts` (pure helpers). Request
-    failures record the HTTP status only; a repository that could not be read and has no evidence is not assessed
+    failures record the HTTP status only; a repository that could not be read and has no evidence gets a low
+    `sbom-not-assessed` finding. Evidence is written by repository authors, so it is checked, not trusted:
+    committed files are read, only checked organisation rulesets count, and profile globs are limited
   - `webhooks/` — Shared webhook core: signature check, event parsing, owner lookup (cached, with a
     timeout), alert building, relay client and SigV4 presigner, and `compliance-verdict.ts`, which
     re-runs the policy engine on the changed repository (HH-GH-021 only; other controls are not assessed)

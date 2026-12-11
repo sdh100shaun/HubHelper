@@ -19,8 +19,10 @@ All notable changes to HubHelper are recorded here. The format follows
 - **HH-GH-022 SBOM generated or present** control, in the `default` (medium) and `strict` (high) profiles: every
   active repository must produce a Software Bill of Materials. HubHelper checks for an organisation ruleset that
   requires an SBOM workflow from `<org>/.github` (active, pinned to a commit, workflow valid, `<org>/.github`
-  protected and visible to the repositories it must run in), and otherwise accepts a committed SBOM, a release
-  asset or a repository workflow that generates one. The strict profile accepts only the organisation ruleset.
+  protected and visible to the repositories it must run in), and otherwise accepts a committed SBOM (read and
+  checked to be SPDX or CycloneDX), a release asset or a repository workflow that generates one. The strict
+  profile accepts only the organisation ruleset. Repositories HubHelper cannot finish checking get a
+  low-severity `sbom-not-assessed` finding.
   Read-only; `analyze` makes these extra requests only when the profile includes the control. See the
   [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
 - `templates/org-github/`: an SBOM workflow (dependency graph export, actions pinned by SHA), a workflow

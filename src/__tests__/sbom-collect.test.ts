@@ -1,7 +1,7 @@
 import { collectSbomData, SBOM_CONTROL_ID } from '../services/sbom/collect.js';
 import { readSbomSettings } from '../services/sbom/sbom-settings.js';
 import type { Repository } from '../types/index.js';
-import { fakeOctokit, httpError } from './helpers/fake-octokit.js';
+import { fakeOctokit, fileContent, httpError } from './helpers/fake-octokit.js';
 
 const repo = (name: string, overrides: Partial<Repository> = {}): Repository => ({
   name,
@@ -66,6 +66,8 @@ describe('collectSbomData', () => {
           ? [
               {
                 type: 'workflows',
+                ruleset_source_type: 'Organization',
+                ruleset_id: 5,
                 parameters: {
                   workflows: [{ repository_id: 42, path: '.github/workflows/sbom.yml' }],
                 },
@@ -87,7 +89,12 @@ describe('collectSbomData', () => {
 
     expect(result.sbomOrg).toMatchObject({ org: 'acme', orgRepoId: 42, rulesets: [] });
     expect(result.repositories[0].sbom?.evidence).toEqual([
-      { source: 'org-ruleset', location: '.github/workflows/sbom.yml', format: 'unknown' },
+      {
+        source: 'org-ruleset',
+        location: '.github/workflows/sbom.yml',
+        format: 'unknown',
+        rulesetId: 5,
+      },
     ]);
     expect(result.repositories[1].sbom).toBeUndefined();
     expect(result.repositories[2].sbom).toBeUndefined();
@@ -104,6 +111,7 @@ describe('collectSbomData', () => {
       'GET /repos/{owner}/{repo}/git/trees/{tree_sha}': () => ({
         tree: [{ path: 'a.spdx.json', type: 'blob' }],
       }),
+      'GET /repos/{owner}/{repo}/contents/{path}': () => fileContent('SPDXVersion: SPDX-2.3'),
     });
     const result = await collectSbomData(octokit, 'acme', [repo('copy', { fork: true })], {
       detection_sources: ['committed'],
@@ -113,9 +121,7 @@ describe('collectSbomData', () => {
     });
     expect(result.sbomOrg).toBeUndefined();
     expect(result.repositories[0].sbom?.evidence).toHaveLength(1);
-    expect(calls.every((c) => c.route === 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}')).toBe(
-      true
-    );
+    expect(calls.some((c) => c.route.startsWith('GET /orgs/'))).toBe(false);
   });
 
   it('does not use the organisation ruleset source when <org>/.github is missing', async () => {

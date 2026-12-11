@@ -16,7 +16,7 @@ way to produce SBOMs is for an organisation owner to set up:
 2. an **organisation ruleset** that requires that workflow on every repository's default branch.
 
 GitHub then runs the workflow on every pull request in every repository, and repository teams cannot
-remove it. HH-GH-022 checks that this set-up is in place and sound, and that each repository is covered by
+remove it unless the ruleset lets them bypass it. HH-GH-022 checks that this set-up is in place and sound, and that each repository is covered by
 it or has an SBOM some other way.
 
 HH-GH-022 is in both bundled profiles:
@@ -32,7 +32,8 @@ GitHub can require a workflow through a ruleset's **Require workflows to pass be
 with asking each team to add a workflow:
 
 - one workflow covers every repository, including new ones;
-- repository administrators cannot delete or weaken it;
+- repository administrators cannot delete or weaken it, as long as the ruleset's bypass list does not
+  include them (keep it empty, or limited to organisation owners);
 - a fix to the workflow reaches everyone at once.
 
 Because the workflow runs in every repository, `<org>/.github` becomes part of every repository's build.
@@ -82,11 +83,15 @@ Copy `templates/org-github/.github/workflows/sbom.yml` to `<org>/.github`. It:
 - uploads the SBOM as the build artefact `sbom`, using `actions/upload-artifact` pinned to a commit SHA.
 
 The dependency graph must be turned on for each repository (it is on by default for public repositories).
+Where it is off, the export fails, so the job fails and, once the ruleset is active, blocks merging. The
+dependency graph covers the common package ecosystems only; repositories in other ecosystems produce an
+SBOM with no dependencies, and HubHelper skips them by default (`skip_without_dependencies`).
 
 ::: callout info "Artefact retention"
 Each pull request produces an SBOM artefact. GitHub keeps it for the organisation's artefact retention
 period (90 days by default), then deletes it. If you need an SBOM for each release, publish one as a release
-asset from the repository's own release workflow as well.
+asset from the repository's own release workflow as well. In a public repository anyone can download the
+artefact; it lists only what the repository's public manifests already show.
 :::
 
 ### 2. Protect `<org>/.github`
@@ -155,11 +160,12 @@ All findings use control HH-GH-022. Organisation findings are reported once, aga
 | --- | --- | --- |
 | `sbom-ruleset-missing` | `<org>` | No organisation ruleset requires the SBOM workflow. |
 | `sbom-ruleset-not-enforced` | `<org>` | Rulesets require it, but none is active (they are in `evaluate` or `disabled` mode). |
-| `sbom-ruleset-unpinned` | `<org>` | An active ruleset runs the workflow from a branch or tag, not a commit SHA. Off when `require_sha_pinned_ruleset` is `false`. |
-| `sbom-org-workflow-invalid` | `<org>/.github` | The repository does not exist, or the workflow at the pinned commit is missing, is not valid YAML, has no supported trigger, or has no step that generates an SBOM. |
+| `sbom-ruleset-unpinned` | `<org>` | One or more active rulesets run the workflow from a branch or tag, not a commit SHA. Each is named, even if another ruleset is pinned. Only the ruleset's `sha` field counts as a pin. Off when `require_sha_pinned_ruleset` is `false`. |
+| `sbom-org-workflow-invalid` | `<org>/.github` | The repository does not exist or the token cannot see it, or the workflow at the pinned commit is missing, is not valid YAML, has no supported trigger, or has no step that generates an SBOM. |
 | `sbom-org-repo-unprotected` | `<org>/.github` | Its default branch is not protected as step 2 describes. |
 | `sbom-org-workflow-inaccessible` | `<org>/.github` | It is private or internal and does not allow other repositories to use its workflows. |
 | `sbom-missing` | each repository | No accepted evidence was found. The `reason` detail says why. |
+| `sbom-not-assessed` | each repository | Always **low** severity. HubHelper could not finish checking the repository, so it neither passes nor fails it. The `failure` detail gives the HTTP status. |
 
 ### Reasons for `sbom-missing`
 
@@ -182,9 +188,10 @@ HH-GH-022 skips:
 - forks, unless `skip_forks` is `false`;
 - repositories with no dependencies in the dependency graph (an empty repository, for example), unless
   `skip_without_dependencies` is `false`;
-- repositories where HubHelper could not finish looking and found nothing, for example after a `403` or a
-  server error. These are skipped rather than reported as missing, so a permission problem does not look
-  like a gap.
+Repositories where HubHelper could not finish looking and found nothing, for example after a `403` or a server
+error, get a low-severity `sbom-not-assessed` finding instead of `sbom-missing`. A permission problem then
+does not look like a gap, and the repository does not drop out of the report either. The same applies to
+the organisation ruleset source when `<org>/.github` itself could not be read.
 
 ## Evidence HubHelper accepts
 
@@ -192,13 +199,23 @@ HubHelper checks the sources in the order the profile lists them and stops at th
 
 | Source | What counts |
 | --- | --- |
-| `org-ruleset` | An active ruleset on the repository's default branch requires the organisation SBOM workflow, and the repository can run it. Read from the repository's own branch rules, so it works even without organisation-level permission. |
-| `committed` | A file in the default branch that matches `file_patterns`, such as `sbom.spdx.json` or `bom.xml`. |
+| `org-ruleset` | An active **organisation** ruleset on the repository's default branch requires the organisation SBOM workflow, and the repository can run it. Read from the repository's own branch rules. Repository rulesets do not count, because a repository administrator chooses their commit. When HubHelper can read the organisation's rulesets, the rule must also come from one of the active rulesets it has checked. |
+| `committed` | A non-empty file in the default branch that matches `file_patterns`, such as `sbom.spdx.json` or `bom.xml`, whose content is SPDX or CycloneDX. Files in test, fixture, example, `node_modules` and `vendor` directories are ignored. |
 | `release-asset` | An asset on the latest release that matches `file_patterns`. |
-| `workflow` | A workflow in the repository (at most 30 files are read) with a step that matches `workflow_generators`. |
+| `workflow` | A workflow in the repository (at most 30 files are read) that runs on `push`, `pull_request`, `pull_request_target`, `merge_group`, `release` or `schedule`, with a step that matches `workflow_generators`. Shell comments, and jobs or steps with `if: false`, are ignored. |
 
-For committed files and release assets the format (SPDX or CycloneDX) is taken from the name, or from the
-first part of the content when the name does not say. Only formats in `accepted_formats` count.
+Committed files are read (at most three per repository), and their format is taken from the content, not
+the name. A file larger than 1 MB cannot be read through the API, so its format is taken from its name.
+Release assets are not downloaded, so their format is taken from their name. Only formats in
+`accepted_formats` count.
+
+::: callout warning "Evidence other than the ruleset is self-attested"
+The `committed`, `release-asset` and `workflow` sources show that a repository *claims* to produce an SBOM.
+A repository author can make any of them pass without producing a useful SBOM, for example by committing a
+stale file or adding a workflow that is never run. HubHelper does not check that a workflow is enabled or
+has run, or that an SBOM is complete or current. Where that matters, use the strict profile, which accepts
+only the organisation ruleset.
+:::
 
 ## Parameters
 
@@ -207,8 +224,8 @@ first part of the content when the name does not say. Only formats in `accepted_
 | `detection_sources` | all four sources | Which evidence counts. The strict profile uses `[org-ruleset]`. |
 | `org_workflow_path` | `.github/workflows/sbom.yml` | Path of the workflow in `<org>/.github`. |
 | `require_sha_pinned_ruleset` | `true` | Report active rulesets that pin the workflow to a branch or tag. |
-| `accepted_formats` | `spdx`, `cyclonedx`, `unknown` | Formats accepted for committed files and release assets. |
-| `file_patterns` | 12 common SBOM file names | Glob patterns, matched without regard to case. |
+| `accepted_formats` | `spdx`, `cyclonedx` | Formats accepted for committed files and release assets. Add `unknown` to accept non-empty files whose format cannot be told. |
+| `file_patterns` | 12 common SBOM file names | Glob patterns, matched without regard to case. At most 50 patterns of up to 200 characters, each with at most six wildcards. Braces (`{a,b}`) and extglob groups (`*(a\|b)`) are refused, because they are slow to match against every path. |
 | `workflow_generators` | dependency graph export, Syft, CycloneDX tools, `npm sbom` and others | Text that marks a step as generating an SBOM. |
 | `skip_without_dependencies` | `true` | Skip repositories with no dependencies. |
 | `skip_forks` | `true` | Skip forks. |
@@ -219,11 +236,11 @@ To change them, tailor the control in your own profile; see
 ```yaml
 controls:
   tailoring:
-    - id: HH-GH-022
+    - control-id: HH-GH-022
       severity: high
-      parameters:
+      parameter-values:
         detection_sources: [org-ruleset, release-asset]
-        accepted_formats: [spdx, cyclonedx]
+        accepted_formats: [spdx]
 ```
 
 ## Permissions and cost
@@ -240,8 +257,12 @@ HH-GH-022 needs read access only.
 Without organisation Administration read, HubHelper cannot list rulesets. It then reports no organisation
 findings and still uses each repository's branch rules as evidence.
 
-HH-GH-022 adds about one to five API requests per repository, plus a few for the organisation, to each
-`analyze` run. If your profile does not include HH-GH-022, none of these requests are made.
+HH-GH-022 adds API requests to each `analyze` run: a few for the organisation, and for each repository one
+request when the organisation ruleset covers it. A repository with no SBOM costs the most, because every
+source is checked: up to about 37 requests (branch rules, the file tree, three file reads, the latest
+release, up to 30 workflow files and the dependency graph). On a large organisation without the ruleset,
+this can use a noticeable share of the hourly rate limit. If your profile does not include HH-GH-022, none
+of these requests are made.
 
 ## Troubleshooting
 
@@ -249,14 +270,19 @@ HH-GH-022 adds about one to five API requests per repository, plus a few for the
 branches, includes `~DEFAULT_BRANCH`, and that `org_workflow_path` matches the path in the ruleset.
 
 **No organisation findings at all.** The token probably cannot read organisation rulesets (permission or
-plan). `analyze` then warns `Checked SBOMs without organisation rulesets (organisation rulesets: HTTP 403)`,
-or similar, instead of `Checked SBOMs`.
+plan). `analyze` then warns `Checked SBOMs, but some organisation settings could not be read (organisation
+rulesets: HTTP 403)`, or similar, instead of `Checked SBOMs`.
 
 **Public repositories report `workflow not visible`.** `<org>/.github` is private or internal. GitHub will not
 run its workflows in public repositories.
 
-**Many repositories are missing from the results.** They were skipped as archived, forks, without
-dependencies, or because HubHelper could not read them. Check the token's repository access.
+**Many repositories are missing from the results.** They were skipped as archived, forks or without
+dependencies. Repositories HubHelper could not read appear as `sbom-not-assessed`; check the token's
+repository access.
+
+**A committed SBOM is not found.** It may be in a test, fixture, example or vendored directory, be empty,
+or not start like an SPDX or CycloneDX document. Check that its content has `spdxVersion` or
+`"bomFormat": "CycloneDX"` near the top.
 
 **The workflow is reported as having no SBOM step.** HubHelper looks for text from `workflow_generators` in
 each step's `uses` or `run`. If you use another generator, add a matching entry to `workflow_generators`.

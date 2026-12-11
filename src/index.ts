@@ -260,10 +260,11 @@ program
           );
           repositories = collected.repositories;
           sbomOrg = collected.sbomOrg;
-          if (sbomOrg?.rulesetsUnavailable) {
+          const unread = sbomOrg?.orgRepoUnavailable ?? sbomOrg?.rulesetsUnavailable;
+          if (unread) {
             // Organisation findings are suppressed in this case, so say why.
             spinner.warn(
-              `Checked SBOMs without organisation rulesets (${sbomOrg.rulesetsUnavailable})`
+              `Checked SBOMs, but some organisation settings could not be read (${unread})`
             );
           } else {
             spinner.succeed('Checked SBOMs');

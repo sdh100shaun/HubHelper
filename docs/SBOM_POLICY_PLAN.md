@@ -147,7 +147,7 @@ The guide states each of these.
     - id: accepted_formats
       type: string-array
       item-type: string
-      default: [spdx, cyclonedx, unknown]
+      default: [spdx, cyclonedx]
     - id: file_patterns          # committed and release-asset sources
       type: string-array
       item-type: string
@@ -385,9 +385,11 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
 2. **`feat(policy): add HH-GH-022 SBOM control with org ruleset detection`**: both fetchers,
    evaluator, catalog and profiles, template, guide. Includes the GitHub behaviour checks in
    section 1. **Done.** Differences from the design above: templates live in
-   `templates/org-github/`; `accepted_formats` defaults to `[spdx, cyclonedx, unknown]`, so an SBOM
-   whose format cannot be told from its name or content still counts in the default profile;
-   repositories that could not be read and have no evidence are not assessed rather than reported.
+   `templates/org-github/`; repositories that could not be read and have no evidence get a low
+   `sbom-not-assessed` finding. After the security review: committed files are read and their format
+   taken from the content; only organisation rulesets that HubHelper checked count as `org-ruleset`
+   evidence; repository workflows must run on a recurring event; profile glob patterns are limited;
+   every branch-pinned ruleset is reported.
 3. **`feat(policy): add HH-GH-023 Actions policy and supply-chain control`**: policy fetcher,
    additional checks, evaluator, guide.
 

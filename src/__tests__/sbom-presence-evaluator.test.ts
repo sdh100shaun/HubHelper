@@ -67,7 +67,14 @@ function context(repositories: Repository[], sbomOrg?: SbomOrgSnapshot): Evaluat
 }
 
 const covered: SbomSnapshot = {
-  evidence: [{ source: 'org-ruleset', location: '.github/workflows/sbom.yml', format: 'unknown' }],
+  evidence: [
+    {
+      source: 'org-ruleset',
+      location: '.github/workflows/sbom.yml',
+      format: 'unknown',
+      rulesetId: 7,
+    },
+  ],
 };
 const nothing: SbomSnapshot = { evidence: [], hasDependencies: true };
 
@@ -149,17 +156,76 @@ describe('SbomPresenceEvaluator', () => {
     expect(result.issues[0].details.reason).toBe('no-other-evidence');
   });
 
-  it('skips archived repositories, forks, incomplete data, repositories without dependencies and ones never collected', async () => {
+  it('skips archived repositories, forks, repositories without dependencies and ones never collected', async () => {
     const repositories = [
       repo(nothing, { archived: true }),
       repo(nothing, { fork: true }),
-      repo({ evidence: [], incomplete: 'repository tree: HTTP 500' }),
       repo({ evidence: [], hasDependencies: false }),
       repo(undefined),
     ];
     const result = await evaluate(context(repositories));
     expect(result.issues).toEqual([]);
     expect(result.metadata).toMatchObject({ itemsEvaluated: 0, notAssessed: true });
+  });
+
+  it('reports repositories it could not finish checking as not assessed, at low severity', async () => {
+    const result = await evaluate(
+      context([
+        repo({ evidence: [], incomplete: 'repository tree: HTTP 500' }),
+        repo(
+          {
+            evidence: [{ source: 'committed', location: 'a.spdx.json', format: 'spdx' }],
+            incomplete: 'latest release: HTTP 500',
+          },
+          { full_name: 'acme/web' }
+        ),
+      ])
+    );
+    expect(result.issues).toEqual([
+      expect.objectContaining({
+        type: 'sbom-not-assessed',
+        severity: 'low',
+        repository: 'acme/api',
+        description: 'acme/api could not be checked for an SBOM (repository tree: HTTP 500)',
+      }),
+    ]);
+    expect(result.metadata).toMatchObject({ itemsEvaluated: 1 });
+  });
+
+  it('reports ruleset coverage as not assessed when <org>/.github could not be read', async () => {
+    const snapshot = org({ orgRepoId: undefined, rulesets: [], orgRepoUnavailable: 'HTTP 502' });
+    const result = await evaluate(context([repo(nothing)], snapshot), {
+      ...PARAMS,
+      detection_sources: ['org-ruleset'],
+    });
+    expect(result.issues.map((i) => i.type)).toEqual(['sbom-not-assessed']);
+  });
+
+  it('accepts ruleset evidence only from a checked, active organisation ruleset', async () => {
+    const fromRuleset = (rulesetId?: number) =>
+      repo({
+        evidence: [
+          {
+            source: 'org-ruleset',
+            location: '.github/workflows/sbom.yml',
+            format: 'unknown',
+            rulesetId,
+          },
+        ],
+      });
+    const missing = async (snapshot: SbomOrgSnapshot, candidate = fromRuleset(99)) =>
+      (await evaluate(context([candidate], snapshot))).issues.filter(
+        (i) => i.type === 'sbom-missing'
+      ).length;
+
+    // Unknown ruleset, a ruleset in evaluate mode, or no ruleset ID: not evidence.
+    expect(await missing(org())).toBe(1);
+    expect(
+      await missing(org({ rulesets: [{ ...RULESET, enforcement: 'evaluate' }] }), fromRuleset(7))
+    ).toBe(1);
+    expect(await missing(org(), fromRuleset(undefined))).toBe(1);
+    // Rulesets could not all be read: the per-repository organisation rule is accepted.
+    expect(await missing(org({ rulesetsUnavailable: 'HTTP 403' }))).toBe(0);
   });
 
   it('assesses forks and dependency-free repositories when told to', async () => {
@@ -207,9 +273,14 @@ describe('SbomPresenceEvaluator', () => {
       expect(await orgIssues(unpinned, { ...PARAMS, require_sha_pinned_ruleset: false })).toEqual(
         []
       );
-      // One SHA-pinned active ruleset is enough.
-      const mixed = org({ rulesets: [{ ...RULESET, pinnedBy: 'ref' }, RULESET] });
-      expect(await orgIssues(mixed)).toEqual([]);
+      // A SHA-pinned ruleset does not hide an unpinned one.
+      const mixed = org({
+        rulesets: [{ ...RULESET, id: 8, name: 'Branch pinned', pinnedBy: 'ref' }, RULESET],
+      });
+      const issues = await orgIssues(mixed);
+      expect(issues.map((i) => i.type)).toEqual(['sbom-ruleset-unpinned']);
+      expect(issues[0].description).toMatch(/: Branch pinned$/);
+      expect(issues[0].details.rulesets).toEqual([expect.objectContaining({ id: 8 })]);
     });
 
     it('reports workflow problems, an unprotected repository and blocked access', async () => {
@@ -275,6 +346,12 @@ describe('SbomPresenceEvaluator', () => {
       [{ accepted_formats: ['pdf'] }, 'accepted_formats has unknown value(s): pdf'],
       [{ skip_forks: 'yes' }, 'skip_forks'],
       [{ file_patterns: 'bom.json' }, 'file_patterns'],
+      [{ file_patterns: ['**/{1..200000}.json'] }, 'uses braces or extglob groups'],
+      [{ file_patterns: ['*(a|aa)b'] }, 'uses braces or extglob groups'],
+      [{ file_patterns: ['x'.repeat(201)] }, 'is longer than 200 characters'],
+      [{ file_patterns: ['*a*b*c*d*e*f*g'] }, 'has more than 6 wildcards'],
+      [{ file_patterns: [''] }, 'is empty'],
+      [{ file_patterns: Array(51).fill('**/bom.json') }, 'at most 50 patterns'],
     ])('rejects %p', (params, message) => {
       expect(() => evaluator.validateParameters(params)).toThrow(ParameterValidationError);
       expect(() => evaluator.validateParameters(params)).toThrow(message);

@@ -10,8 +10,13 @@
  * workflow is sound, and `<org>/.github` is protected and usable by others.
  *
  * Repositories without a snapshot (archived, skipped forks, or data not
- * collected) and repositories whose collection was incomplete are skipped;
- * when nothing could be assessed the control reports "not assessed".
+ * collected) are skipped. Repositories whose collection was incomplete, or
+ * whose organisation ruleset coverage could not be checked, get a low
+ * `sbom-not-assessed` finding rather than passing or failing silently.
+ *
+ * `org-ruleset` evidence counts only when it comes from an active
+ * organisation ruleset HubHelper has read and checked (when rulesets can be
+ * read), so a ruleset pointing at an old or unchecked commit does not count.
  *
  * @module evaluators/sbom-presence-evaluator
  */
@@ -19,7 +24,12 @@
 import { ParameterValidationError } from '../policy/errors.js';
 import { registerEvaluator } from '../policy/evaluator-registry.js';
 import type { EvaluationContext, EvaluationResult, Severity } from '../policy/types.js';
-import { SBOM_FORMATS, SBOM_SOURCES } from '../services/sbom/sbom-files.js';
+import {
+  MAX_FILE_PATTERNS,
+  SBOM_FORMATS,
+  SBOM_SOURCES,
+  unsafeFilePatternReason,
+} from '../services/sbom/sbom-files.js';
 import { readSbomSettings, type SbomSettings } from '../services/sbom/sbom-settings.js';
 import type {
   Repository,
@@ -76,16 +86,49 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
     const issues: SecurityIssue[] = [];
     if (sbomOrg) issues.push(...this.organisationIssues(sbomOrg, settings, severity));
 
-    const assessed = context.repositories.filter((repo) => this.isAssessable(repo, settings));
+    const inScope = context.repositories.filter((repo) => this.isInScope(repo, settings));
     const activeRuleset = sbomOrg?.rulesets.some((ruleset) => ruleset.enforcement === 'active');
+    // When the organisation's rulesets were read in full, only rules from its checked, active
+    // rulesets count; otherwise the per-repository rule is the best evidence available.
+    const trustedRulesets =
+      sbomOrg && sbomOrg.rulesetsUnavailable === undefined
+        ? new Set(
+            sbomOrg.rulesets
+              .filter((ruleset) => ruleset.enforcement === 'active')
+              .map((ruleset) => ruleset.id)
+          )
+        : undefined;
 
-    for (const repo of assessed) {
+    let assessedCount = 0;
+    for (const repo of inScope) {
       const evidence = repo.sbom?.evidence ?? [];
       const runnable = canRunOrgWorkflow(repo, sbomOrg?.orgRepoVisibility);
       const accepted = evidence.filter(
-        (item) => this.accepts(item, settings) && (item.source !== 'org-ruleset' || runnable)
+        (item) =>
+          this.accepts(item, settings) &&
+          (item.source !== 'org-ruleset' ||
+            (runnable &&
+              (trustedRulesets === undefined ||
+                (item.rulesetId !== undefined && trustedRulesets.has(item.rulesetId)))))
       );
-      if (accepted.length > 0) continue;
+      if (accepted.length > 0) {
+        assessedCount++;
+        continue;
+      }
+
+      const unassessable =
+        repo.sbom?.incomplete ?? (useOrgRuleset ? sbomOrg?.orgRepoUnavailable : undefined);
+      if (unassessable !== undefined) {
+        issues.push(
+          this.issue('sbom-not-assessed', 'low', repo.full_name, {
+            description: `${repo.full_name} could not be checked for an SBOM (${unassessable})`,
+            full_name: repo.full_name,
+            failure: unassessable,
+          })
+        );
+        continue;
+      }
+      assessedCount++;
 
       const reason: SbomMissingReason =
         useOrgRuleset && !runnable
@@ -106,9 +149,9 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
       controlId: this.controlId,
       issues,
       metadata: {
-        itemsEvaluated: assessed.length,
+        itemsEvaluated: assessedCount,
         executionTimeMs: Date.now() - startTime,
-        notAssessed: assessed.length === 0 && sbomOrg === undefined,
+        notAssessed: assessedCount === 0 && sbomOrg === undefined,
       },
     };
   }
@@ -116,7 +159,7 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
   validateParameters(parameters: Record<string, unknown>): void {
     this.checkList(parameters, 'detection_sources', SBOM_SOURCES);
     this.checkList(parameters, 'accepted_formats', SBOM_FORMATS);
-    this.getStringArrayParam(parameters, 'file_patterns', false);
+    this.checkFilePatterns(parameters);
     this.getStringArrayParam(parameters, 'workflow_generators', false);
     this.getStringParam(parameters, 'org_workflow_path', false);
     this.getBooleanParam(parameters, 'require_sha_pinned_ruleset', false);
@@ -149,10 +192,32 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
     }
   }
 
-  private isAssessable(repo: Repository, settings: SbomSettings): boolean {
+  /** Patterns are matched against every path in every repository, so costly ones are refused. */
+  private checkFilePatterns(parameters: Record<string, unknown>): void {
+    const patterns = this.getStringArrayParam(parameters, 'file_patterns', false);
+    if (patterns === undefined) return;
+    if (patterns.length > MAX_FILE_PATTERNS) {
+      throw new ParameterValidationError(
+        `file_patterns may list at most ${MAX_FILE_PATTERNS} patterns`,
+        this.controlId,
+        'file_patterns'
+      );
+    }
+    for (const pattern of patterns) {
+      const reason = unsafeFilePatternReason(pattern);
+      if (reason !== undefined) {
+        throw new ParameterValidationError(
+          `file_patterns entry "${pattern.slice(0, 40)}" ${reason}`,
+          this.controlId,
+          'file_patterns'
+        );
+      }
+    }
+  }
+
+  private isInScope(repo: Repository, settings: SbomSettings): boolean {
     if (!repo.sbom || repo.archived) return false;
     if (settings.skipForks && repo.fork) return false;
-    if (repo.sbom.evidence.length === 0 && repo.sbom.incomplete) return false;
     if (settings.skipWithoutDependencies && repo.sbom.hasDependencies === false) return false;
     return true;
   }
@@ -207,17 +272,20 @@ export class SbomPresenceEvaluator extends BaseEvaluator {
             rulesets: rulesetDetails,
           })
         );
-      } else if (
-        settings.requireShaPinnedRuleset &&
-        active.every((ruleset) => ruleset.pinnedBy === 'ref')
-      ) {
-        issues.push(
-          this.issue('sbom-ruleset-unpinned', severity, org.org, {
-            description: `Active rulesets in ${org.org} run ${workflow} from a branch or tag, not a commit SHA`,
-            workflow,
-            rulesets: rulesetDetails,
-          })
-        );
+      } else if (settings.requireShaPinnedRuleset) {
+        // Each unpinned ruleset is a gap, even when another one is pinned.
+        const unpinned = active.filter((ruleset) => ruleset.pinnedBy === 'ref');
+        if (unpinned.length > 0) {
+          issues.push(
+            this.issue('sbom-ruleset-unpinned', severity, org.org, {
+              description: `Active rulesets in ${org.org} run ${workflow} from a branch or tag, not a commit SHA: ${unpinned.map((ruleset) => ruleset.name).join(', ')}`,
+              workflow,
+              rulesets: rulesetDetails.filter((ruleset) =>
+                unpinned.some((candidate) => candidate.id === ruleset.id)
+              ),
+            })
+          );
+        }
       }
     }
 

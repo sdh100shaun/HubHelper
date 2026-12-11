@@ -54,17 +54,42 @@ describe('fetchSbomSnapshot', () => {
         { type: 'deletion' },
         {
           type: 'workflows',
+          ruleset_source_type: 'Organization',
+          ruleset_id: 7,
           parameters: { workflows: [{ repository_id: 42, path: '.github/workflows/sbom.yml' }] },
         },
       ],
     });
     expect(await result).toEqual({
       evidence: [
-        { source: 'org-ruleset', location: '.github/workflows/sbom.yml', format: 'unknown' },
+        {
+          source: 'org-ruleset',
+          location: '.github/workflows/sbom.yml',
+          format: 'unknown',
+          rulesetId: 7,
+        },
       ],
     });
     expect(fake.calls).toHaveLength(1);
     expect(fake.calls[0].params).toMatchObject({ owner: 'acme', repo: 'api', branch: 'main' });
+  });
+
+  it('does not count a repository ruleset that requires the organisation workflow', async () => {
+    const { result } = run(
+      {
+        [RULES]: () => [
+          {
+            type: 'workflows',
+            ruleset_source_type: 'Repository',
+            ruleset_id: 3,
+            parameters: { workflows: [{ repository_id: 42, path: '.github/workflows/sbom.yml' }] },
+          },
+        ],
+        [DEPS]: withDependencies,
+      },
+      { sources: ['org-ruleset'] }
+    );
+    expect((await result).evidence).toEqual([]);
   });
 
   it('does not count a workflows rule for another workflow, and skips the source without an org workflow', async () => {
@@ -72,6 +97,7 @@ describe('fetchSbomSnapshot', () => {
       [RULES]: () => [
         {
           type: 'workflows',
+          ruleset_source_type: 'Organization',
           parameters: { workflows: [{ repository_id: 42, path: 'other.yml' }] },
         },
       ],
@@ -88,14 +114,63 @@ describe('fetchSbomSnapshot', () => {
     expect(noOrg.fake.calls.some((c) => c.route === RULES)).toBe(false);
   });
 
-  it('finds a committed SBOM named by format', async () => {
-    const { result } = run(
-      { [TREE]: () => tree('src/index.ts', 'docs/app.spdx.json') },
+  it('finds a committed SBOM, reading it at the commit the tree was read at', async () => {
+    const { fake, result } = run(
+      {
+        [TREE]: () => ({ ...tree('src/index.ts', 'docs/app.spdx.json'), sha: 'c'.repeat(40) }),
+        [CONTENTS]: () => fileContent('{"spdxVersion": "SPDX-2.3"}'),
+      },
       { sources: ['committed'] }
     );
     expect((await result).evidence).toEqual([
       { source: 'committed', location: 'docs/app.spdx.json', format: 'spdx' },
     ]);
+    expect(fake.calls.find((c) => c.route === CONTENTS)?.params.ref).toBe('c'.repeat(40));
+  });
+
+  it('does not take a file name on trust: empty, blank and mislabelled files do not count', async () => {
+    const { result } = run(
+      {
+        [TREE]: () => ({
+          truncated: false,
+          tree: [
+            { path: 'empty.spdx.json', type: 'blob', size: 0 },
+            { path: 'blank.spdx.json', type: 'blob', size: 3 },
+            { path: 'fake.spdx.json', type: 'blob', size: 5 },
+          ],
+        }),
+        [CONTENTS]: ({ path }) => fileContent(path === 'blank.spdx.json' ? '  \n' : 'hello'),
+        [DEPS]: withDependencies,
+      },
+      { sources: ['committed'] }
+    );
+    expect((await result).evidence).toEqual([]);
+  });
+
+  it('takes the format of a file too large to read from its name', async () => {
+    const { fake, result } = run(
+      {
+        [TREE]: () => ({
+          truncated: false,
+          tree: [{ path: 'big.spdx.json', type: 'blob', size: 5_000_000 }],
+        }),
+      },
+      { sources: ['committed'] }
+    );
+    expect((await result).evidence[0]).toMatchObject({ format: 'spdx' });
+    expect(fake.calls.some((c) => c.route === CONTENTS)).toBe(false);
+  });
+
+  it('ignores SBOM-like files in test and vendored directories', async () => {
+    const { fake, result } = run(
+      {
+        [TREE]: () => tree('test/fixtures/bom.json', 'node_modules/x/sbom.json'),
+        [DEPS]: withDependencies,
+      },
+      { sources: ['committed'] }
+    );
+    expect((await result).evidence).toEqual([]);
+    expect(fake.calls.some((c) => c.route === CONTENTS)).toBe(false);
   });
 
   it('reads the content of an ambiguous file to find its format', async () => {
@@ -115,13 +190,12 @@ describe('fetchSbomSnapshot', () => {
     });
   });
 
-  it('accepts an ambiguous file without reading it when unknown formats are accepted', async () => {
-    const { fake, result } = run(
-      { [TREE]: () => tree('sbom.json') },
+  it('accepts a non-empty file of unknown format only when unknown formats are accepted', async () => {
+    const { result } = run(
+      { [TREE]: () => tree('sbom.json'), [CONTENTS]: () => fileContent('{"packages": []}') },
       { sources: ['committed'], acceptedFormats: ['unknown'] }
     );
     expect((await result).evidence[0].format).toBe('unknown');
-    expect(fake.calls.some((c) => c.route === CONTENTS)).toBe(false);
   });
 
   it(`reads at most ${MAX_CONTENT_SNIFFS} ambiguous files`, async () => {
@@ -171,6 +245,59 @@ describe('fetchSbomSnapshot', () => {
       { sources: ['release-asset'] }
     );
     expect((await result).evidence).toEqual([]);
+  });
+
+  it('does not count a workflow that only runs by hand, never runs, or names a generator in a comment', async () => {
+    const workflows: Record<string, string> = {
+      '.github/workflows/manual.yml':
+        'on: workflow_dispatch\njobs:\n  a:\n    steps:\n      - run: syft . -o spdx-json\n',
+      '.github/workflows/off.yml':
+        'on: push\njobs:\n  a:\n    if: false\n    steps:\n      - run: syft . -o spdx-json\n',
+      '.github/workflows/step-off.yml': `on: push\njobs:\n  a:\n    steps:\n      - if: $\{{ false }}\n        run: 'syft .'\n`,
+      '.github/workflows/comment.yml':
+        "on: push\njobs:\n  a:\n    steps:\n      - run: 'echo hi # syft later'\n",
+    };
+    const { result } = run(
+      {
+        [TREE]: () => tree(...Object.keys(workflows)),
+        [CONTENTS]: ({ path }) => fileContent(workflows[String(path)]),
+        [DEPS]: withDependencies,
+      },
+      { sources: ['workflow'] }
+    );
+    expect((await result).evidence).toEqual([]);
+  });
+
+  it('lists the workflow directory itself when the tree is truncated', async () => {
+    const { fake, result } = run(
+      {
+        [TREE]: () => ({ ...tree('README.md'), truncated: true }),
+        [CONTENTS]: ({ path }) =>
+          path === '.github/workflows'
+            ? [
+                { path: '.github/workflows/sbom.yml', type: 'file' },
+                { path: '.github/workflows/sub', type: 'dir' },
+              ]
+            : fileContent('on: [pull_request]\njobs:\n  a:\n    steps:\n      - run: syft .\n'),
+      },
+      { sources: ['workflow'] }
+    );
+    expect((await result).evidence).toEqual([
+      { source: 'workflow', location: '.github/workflows/sbom.yml', format: 'unknown' },
+    ]);
+    expect(fake.calls.filter((c) => c.route === CONTENTS)).toHaveLength(2);
+
+    const unlisted = run(
+      {
+        [TREE]: () => ({ ...tree('README.md'), truncated: true }),
+        [CONTENTS]: () => {
+          throw httpError(404);
+        },
+        [DEPS]: withDependencies,
+      },
+      { sources: ['workflow'] }
+    );
+    expect((await unlisted.result).evidence).toEqual([]);
   });
 
   it('finds a repository workflow that generates an SBOM', async () => {
@@ -307,6 +434,7 @@ describe('fetchSbomSnapshot', () => {
         throw httpError(403);
       },
       [TREE]: () => tree('app.spdx.json'),
+      [CONTENTS]: () => fileContent('SPDXVersion: SPDX-2.3'),
     });
     expect(await result).toEqual({
       evidence: [{ source: 'committed', location: 'app.spdx.json', format: 'spdx' }],

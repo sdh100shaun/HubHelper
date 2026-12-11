@@ -82,7 +82,8 @@ export function findSbomWorkflowReference(
 }
 
 function toSbomRuleset(detail: RulesetDetail, reference: WorkflowReference): SbomRuleset {
-  const pinnedBy = isCommitSha(reference.sha) || isCommitSha(reference.ref) ? 'sha' : 'ref';
+  // Only `sha` pins a commit: `ref` names a branch or tag, even one whose name looks like a SHA.
+  const pinnedBy = isCommitSha(reference.sha) ? 'sha' : 'ref';
   return {
     id: detail.id,
     name: detail.name,
@@ -95,17 +96,25 @@ function toSbomRuleset(detail: RulesetDetail, reference: WorkflowReference): Sbo
   };
 }
 
-async function readOrgRepo(octokit: Octokit, org: string): Promise<OrgRepo | undefined> {
+type OrgRepoRead = { repo: OrgRepo } | { missing: true } | { failure: string };
+
+async function readOrgRepo(octokit: Octokit, org: string): Promise<OrgRepoRead> {
   try {
     const { data } = await octokit.request('GET /repos/{owner}/{repo}', {
       owner: org,
       repo: ORG_DEFAULT_REPOSITORY,
     });
-    return data as OrgRepo;
+    return { repo: data as OrgRepo };
   } catch (error) {
-    if (httpStatus(error) === 404) return undefined;
-    throw error;
+    if (httpStatus(error) === 404) return { missing: true };
+    return { failure: describeFailure(`${org}/${ORG_DEFAULT_REPOSITORY}`, error) };
   }
+}
+
+interface RulesetRead {
+  rulesets: SbomRuleset[];
+  /** Set when the list, or any ruleset in it, could not be read. */
+  failure?: string;
 }
 
 async function readSbomRulesets(
@@ -113,24 +122,35 @@ async function readSbomRulesets(
   org: string,
   orgRepoId: number,
   workflowPath: string
-): Promise<SbomRuleset[]> {
-  const summaries = (await octokit.paginate('GET /orgs/{org}/rulesets', {
-    org,
-    per_page: 100,
-  })) as RulesetSummary[];
+): Promise<RulesetRead> {
+  let summaries: RulesetSummary[];
+  try {
+    summaries = (await octokit.paginate('GET /orgs/{org}/rulesets', {
+      org,
+      per_page: 100,
+    })) as RulesetSummary[];
+  } catch (error) {
+    return { rulesets: [], failure: describeFailure('organisation rulesets', error) };
+  }
 
+  // Read each ruleset on its own, so one failure keeps the rest for the workflow checks.
   const rulesets: SbomRuleset[] = [];
+  const failures: string[] = [];
   for (const summary of summaries) {
     if (summary.target !== undefined && summary.target !== 'branch') continue;
-    const { data } = await octokit.request('GET /orgs/{org}/rulesets/{ruleset_id}', {
-      org,
-      ruleset_id: summary.id,
-    });
-    const detail = data as RulesetDetail;
-    const reference = findSbomWorkflowReference(detail.rules, orgRepoId, workflowPath);
-    if (reference) rulesets.push(toSbomRuleset(detail, reference));
+    try {
+      const { data } = await octokit.request('GET /orgs/{org}/rulesets/{ruleset_id}', {
+        org,
+        ruleset_id: summary.id,
+      });
+      const detail = data as RulesetDetail;
+      const reference = findSbomWorkflowReference(detail.rules, orgRepoId, workflowPath);
+      if (reference) rulesets.push(toSbomRuleset(detail, reference));
+    } catch (error) {
+      failures.push(describeFailure(`organisation ruleset ${summary.id}`, error));
+    }
   }
-  return rulesets;
+  return failures.length > 0 ? { rulesets, failure: failures.join('; ') } : { rulesets };
 }
 
 /** Problems with the workflow file at one ref; empty when it would generate an SBOM. */
@@ -183,9 +203,8 @@ function refsToCheck(rulesets: SbomRuleset[], defaultBranch: string): string[] {
 }
 
 /**
- * Collect the organisation's SBOM setup. Failures of individual checks are
- * recorded on the snapshot; only unexpected errors reading `<org>/.github`
- * itself are thrown.
+ * Collect the organisation's SBOM setup. Failures are recorded on the
+ * snapshot, never thrown, so one failed read does not drop the whole control.
  */
 export async function fetchSbomOrgSnapshot(
   octokit: Octokit,
@@ -200,20 +219,25 @@ export async function fetchSbomOrgSnapshot(
     orgRepoProtectionGaps: [],
   };
 
-  const orgRepo = await readOrgRepo(octokit, org);
-  if (!orgRepo) {
-    snapshot.workflowProblems.push(`${org}/${ORG_DEFAULT_REPOSITORY} does not exist`);
+  const read = await readOrgRepo(octokit, org);
+  if ('failure' in read) {
+    snapshot.orgRepoUnavailable = read.failure;
     return snapshot;
   }
+  if ('missing' in read) {
+    snapshot.workflowProblems.push(
+      `${org}/${ORG_DEFAULT_REPOSITORY} does not exist, or the token cannot see it`
+    );
+    return snapshot;
+  }
+  const orgRepo = read.repo;
   snapshot.orgRepoId = orgRepo.id;
   snapshot.orgRepoVisibility = (orgRepo.visibility ??
     (orgRepo.private ? 'private' : 'public')) as SbomOrgSnapshot['orgRepoVisibility'];
 
-  try {
-    snapshot.rulesets = await readSbomRulesets(octokit, org, orgRepo.id, options.workflowPath);
-  } catch (error) {
-    snapshot.rulesetsUnavailable = describeFailure('organisation rulesets', error);
-  }
+  const rulesets = await readSbomRulesets(octokit, org, orgRepo.id, options.workflowPath);
+  snapshot.rulesets = rulesets.rulesets;
+  if (rulesets.failure) snapshot.rulesetsUnavailable = rulesets.failure;
 
   for (const ref of refsToCheck(snapshot.rulesets, orgRepo.default_branch)) {
     snapshot.workflowProblems.push(...(await checkWorkflowAt(octokit, org, options, ref)));

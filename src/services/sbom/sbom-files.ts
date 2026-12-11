@@ -24,13 +24,64 @@ export const SBOM_FORMATS: readonly SbomFormat[] = ['spdx', 'cyclonedx', 'unknow
 /** Events a ruleset workflow can run on; the SBOM workflow needs at least one of them. */
 export const RULESET_WORKFLOW_TRIGGERS = ['pull_request', 'pull_request_target', 'merge_group'];
 
+/**
+ * Events after which a repository's own workflow counts as generating SBOMs. A workflow that only
+ * runs by hand (`workflow_dispatch`) or from another workflow is not evidence on its own.
+ */
+export const RECURRING_WORKFLOW_TRIGGERS = [
+  ...RULESET_WORKFLOW_TRIGGERS,
+  'push',
+  'release',
+  'schedule',
+];
+
+/** Limits on profile glob patterns, which are matched against every path in every repository. */
+export const MAX_FILE_PATTERNS = 50;
+export const MAX_FILE_PATTERN_LENGTH = 200;
+const MAX_PATTERN_WILDCARDS = 6;
+
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/i;
 const COMMIT_SHA = /^[0-9a-f]{40}$/i;
+/** Directories whose files are test data or third-party code, not the repository's own SBOM. */
+const IGNORED_DIRECTORY =
+  /(^|\/)(tests?|__tests__|testdata|fixtures?|examples?|node_modules|vendor)\//i;
 
-/** True when a path or asset name matches any of the glob patterns, ignoring case. */
+/**
+ * Why a glob pattern is refused, or undefined when it is safe. Braces and extglobs are refused
+ * because Node's matcher expands them on every call, so `{1..200000}` or `*(a|aa)` can stall a run
+ * for seconds per path; the length and wildcard caps bound the cost of the rest.
+ */
+export function unsafeFilePatternReason(pattern: string): string | undefined {
+  if (pattern.length === 0) return 'is empty';
+  if (pattern.length > MAX_FILE_PATTERN_LENGTH) {
+    return `is longer than ${MAX_FILE_PATTERN_LENGTH} characters`;
+  }
+  if (/[{}()]/.test(pattern)) return 'uses braces or extglob groups, which are not supported';
+  if ((pattern.match(/\*+/g) ?? []).length > MAX_PATTERN_WILDCARDS) {
+    return `has more than ${MAX_PATTERN_WILDCARDS} wildcards`;
+  }
+  return undefined;
+}
+
+/**
+ * True when a path or asset name matches any of the glob patterns, ignoring case. Files in test,
+ * fixture, example and vendored directories never match. `**` in Node's matcher skips dot
+ * directories, so a path is also tried with the leading dot of each directory removed, which lets
+ * `**` patterns find `.sbom/sbom.json`.
+ */
 export function matchesSbomFile(name: string, patterns: readonly string[]): boolean {
   const lower = name.toLowerCase();
-  return patterns.some((pattern) => posix.matchesGlob(lower, pattern.toLowerCase()));
+  if (IGNORED_DIRECTORY.test(lower)) return false;
+  const segments = lower.split('/');
+  const undotted = segments
+    .map((segment, index) => (index < segments.length - 1 ? segment.replace(/^\.+/, '') : segment))
+    .join('/');
+  return patterns.some((pattern) => {
+    const glob = pattern.toLowerCase();
+    return (
+      posix.matchesGlob(lower, glob) || (undotted !== lower && posix.matchesGlob(undotted, glob))
+    );
+  });
 }
 
 /** SBOM format from a file name; `unknown` for ambiguous names such as `sbom.json`. */
@@ -66,8 +117,22 @@ export interface ParsedWorkflow {
   triggers: string[];
   /** Every `uses:` value, from steps and from jobs that call reusable workflows. */
   uses: string[];
-  /** Every `run:` script. */
+  /** Every `run:` script, without shell comments. Jobs and steps with `if: false` are left out. */
   runs: string[];
+}
+
+/** True for a job or step `if:` that can never be true, such as `false` or `${{ false }}`. */
+function isNeverRun(condition: unknown): boolean {
+  if (condition === false) return true;
+  return typeof condition === 'string' && /^\s*(\$\{\{\s*)?false(\s*\}\})?\s*$/i.test(condition);
+}
+
+/** A shell script without its comments, so a generator named only in a comment does not count. */
+export function stripShellComments(script: string): string {
+  return script
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+    .join('\n');
 }
 
 function triggerNames(on: unknown): string[] {
@@ -97,14 +162,24 @@ export function parseWorkflow(content: string): ParsedWorkflow | undefined {
   const runs: string[] = [];
   for (const job of Object.values(jobs as Record<string, unknown>)) {
     if (!job || typeof job !== 'object') continue;
-    const { uses: jobUses, steps } = job as { uses?: unknown; steps?: unknown };
+    const {
+      uses: jobUses,
+      steps,
+      if: jobIf,
+    } = job as { uses?: unknown; steps?: unknown; if?: unknown };
+    if (isNeverRun(jobIf)) continue;
     if (typeof jobUses === 'string') uses.push(jobUses);
     if (!Array.isArray(steps)) continue;
     for (const step of steps) {
       if (!step || typeof step !== 'object') continue;
-      const { uses: stepUses, run } = step as { uses?: unknown; run?: unknown };
+      const {
+        uses: stepUses,
+        run,
+        if: stepIf,
+      } = step as { uses?: unknown; run?: unknown; if?: unknown };
+      if (isNeverRun(stepIf)) continue;
       if (typeof stepUses === 'string') uses.push(stepUses);
-      if (typeof run === 'string') runs.push(run);
+      if (typeof run === 'string') runs.push(stripShellComments(run));
     }
   }
 
