@@ -2,7 +2,7 @@
 
 | Field   | Value |
 |---------|-------|
-| Control | HH-GH-022 — Repositories MUST have a Software Bill of Materials |
+| Controls | HH-GH-022 — SBOM present; HH-GH-023 — Third-party actions pinned and approved |
 | Status  | Proposed |
 | Created | 2026-12-11 |
 
@@ -10,9 +10,17 @@
 
 Add a policy control that checks whether every in-scope repository has a Software Bill of
 Materials (SBOM): a committed file, an asset on a release, or a workflow that generates one.
-When no SBOM is found, an opt-in remediation step creates one: by default it opens a pull
-request that adds a workflow to generate the SBOM, or, if configured, a pull request that
-commits a snapshot taken from GitHub's dependency graph.
+When no SBOM is found, an opt-in remediation step creates one. By default it opens a pull
+request that adds a small caller workflow. The caller uses a reusable SBOM workflow kept in the
+organisation's default repository (`<org>/.github`), so there is one vetted implementation for
+the whole organisation. If configured, it can instead commit a snapshot taken from GitHub's
+dependency graph.
+
+Every third-party action that HubHelper would add, or that a workflow relies on for an SBOM,
+is first checked for suitability by a shared `ActionVetter`. The checks are: pinned to a
+verified commit, allowed by the organisation's Actions policy, on the profile's allowlist, and
+free of known advisories. The same vetter also powers a companion control, HH-GH-023, that
+checks third-party actions across all workflows.
 
 Detection and remediation stay separate. Evaluators stay read-only, as they are now, and
 `analyze` never writes to a repository. Remediation runs only when the user asks for it,
@@ -29,6 +37,10 @@ writes only through pull requests, and can be previewed with a dry run first.
 - Let users tune the detection sources, accepted formats, file patterns and severity in YAML,
   with no code change.
 - Offer safe, idempotent remediation that never pushes to a default branch.
+- Keep one SBOM workflow implementation per organisation, in `<org>/.github`, rather than a
+  copy in every repository.
+- Never introduce a third-party action that has not passed vetting, and report unsuitable
+  actions already in use.
 
 **Non-goals (for this iteration)**
 
@@ -91,6 +103,14 @@ writes only through pull requests, and can be previewed with a dry run first.
         - "syft "
         - "npm sbom"
         - "dependency-graph/sbom"
+    - id: org_reusable_workflow
+      label: Path of the organisation's reusable SBOM workflow in <org>/.github
+      type: string
+      default: .github/workflows/sbom.yml
+    - id: require_vetted_generator
+      label: Workflow evidence only counts when its actions pass ActionVetter
+      type: boolean
+      default: false
     - id: skip_without_dependencies
       label: Treat repositories with no detected dependencies as not applicable
       type: boolean
@@ -119,7 +139,7 @@ the allowed values in the evaluator's `validateParameters` instead.
 | Profile | Change |
 |---------|--------|
 | `default.yaml` | Include HH-GH-022 at the catalog defaults (medium, all three sources). |
-| `strict.yaml` | Include at `high`; `detection_sources: [release-asset, workflow]`. A committed file alone can go stale, so strict mode wants an SBOM that is regenerated or published. |
+| `strict.yaml` | Include at `high`; `detection_sources: [release-asset, workflow]`; `require_vetted_generator: true`. A committed file alone can go stale, so strict mode wants an SBOM that is regenerated or published, by a vetted generator. Also includes HH-GH-023 at `high`. |
 | `branch-protection.yaml`, `copilot.yaml` | Leave unchanged. |
 
 ### 3. Data model — `src/types/index.ts`
@@ -136,6 +156,10 @@ export interface SbomEvidence {
   /** File path, release asset name, or workflow path. */
   location: string;
   format: SbomFormat;
+  /** Workflow evidence only: the caller uses the organisation's reusable workflow in <org>/.github. */
+  viaOrgWorkflow?: boolean;
+  /** Workflow evidence only: result of ActionVetter on the actions the workflow uses. */
+  vetting?: ActionVettingSummary;
 }
 
 export interface SbomSnapshot {
@@ -161,7 +185,7 @@ non-archived repository:
 |--------|----------|-------|
 | committed | `GET /repos/{o}/{r}/git/trees/{default_branch}?recursive=1` | One call. Match paths against `file_patterns` (use `picomatch` or `minimatch`; check which is already in the dependency tree before adding one). If `truncated: true`, fall back to the Code Search API (`filename:` qualifiers) for that repository, or mark it `incomplete`. |
 | release-asset | `GET /repos/{o}/{r}/releases/latest` | 404 means no releases, so no evidence. Match asset names against the same patterns. |
-| workflow | Workflow paths come from the same tree (`.github/workflows/*.yml`); read each with `GET /repos/{o}/{r}/contents/{path}` | Look for any `workflow_generators` substring in a `uses:` or `run:` value. Parse with the `yaml` package already used by the policy loader; do not use regex over raw text. |
+| workflow | Workflow paths come from the same tree (`.github/workflows/*.yml`); read each with `GET /repos/{o}/{r}/contents/{path}` | Look for any `workflow_generators` substring in a `uses:` or `run:` value. A job-level `uses: <org>/.github/<org_reusable_workflow>@<ref>` also counts, and is marked `viaOrgWorkflow`. Parse with the `yaml` package already used by the policy loader; do not use regex over raw text. Keep the parsed `uses:` references so ActionVetter and HH-GH-023 can reuse them without reading the files again. |
 | dependencies | `GET /repos/{o}/{r}/dependency-graph/sbom` (only when `skip_without_dependencies`) | Count `packages` other than the root. A 404 or 403 (graph off or no access) leaves `hasDependencies` undefined, and the repository is still assessed. |
 
 Format detection: work it out from the file name first (`.spdx*` gives SPDX, `.cdx.*` and
@@ -213,7 +237,7 @@ issue-type hints if a per-type mapping exists there.
 #### 7.1 Command
 
 ```text
-hubhelper remediate --org <org> --control HH-GH-022 [--repo <name> ...] [--mode workflow|snapshot] [--apply]
+hubhelper remediate --org <org> --control HH-GH-022 [--repo <name> ...] [--mode org-workflow|inline-workflow|snapshot] [--bootstrap-org] [--apply]
 ```
 
 - Without `--apply` it is a dry run: it prints, for each repository, the branch, files and pull
@@ -251,22 +275,30 @@ controls can then add remediators without touching that code.
 
 | Mode | What the PR adds | Pros | Cons |
 |------|------------------|------|------|
-| **`workflow`** (default) | `.github/workflows/sbom.yml`: on push to the default branch and on `release: published`, export the SBOM (dependency graph SBOM API through `gh api`, or `anchore/sbom-action`), upload it as a build artefact and attach it to releases. | The SBOM stays current, and the next scan sees the `workflow` evidence. | The token needs the `workflow` scope (classic PAT) or `workflows: write` (GitHub App). Third-party actions must be pinned to a full commit SHA. |
-| `snapshot` | `sbom.spdx.json` from `GET /dependency-graph/sbom`, at the repository root (path configurable). | No workflow permission needed; works where Actions is disabled. | Becomes stale straight away. The PR body says so and recommends `workflow` mode. |
+| **`org-workflow`** (default) | A short `.github/workflows/sbom.yml` caller: on push to the default branch and on `release: published`, one job `uses: <org>/.github/.github/workflows/sbom.yml@<sha>`. See 7.6. | One vetted implementation for the organisation. A fix or upgrade changes one repository; Dependabot then bumps the pinned SHA in each caller. | Needs the org repository bootstrapped first, and Actions access from it set correctly (7.6). Token needs `workflows: write`. |
+| `inline-workflow` | The full SBOM workflow copied into the repository from `src/templates/sbom-workflow.yml`. | No dependency on `<org>/.github`; works for public repositories when the org repository is private. | Many copies to keep current. |
+| `snapshot` | `sbom.spdx.json` from `GET /dependency-graph/sbom`, at the repository root (path configurable). | No workflow permission needed; works where Actions is disabled. | Becomes stale straight away. The PR body says so and recommends a workflow mode. |
 
-The workflow template goes in `src/templates/sbom-workflow.yml`, beside the existing templates.
-Its requirements:
+The reusable workflow (bootstrapped into `<org>/.github`) and the inline template share one
+source, `src/templates/sbom-workflow.yml`, which has a `workflow_call` trigger alongside `push`
+and `release`. Its requirements:
 
 - Minimal permissions (`contents: write` only for the release upload job; `contents: read`
   elsewhere).
-- Actions pinned to a SHA.
+- Every action pinned to a full commit SHA, with the version in a trailing comment
+  (`# v4.2.1`), and every action passes ActionVetter (section 8) at generation time.
 - No secrets beyond `GITHUB_TOKEN`.
 
-The template is fixed and shipped with HubHelper; users can override it with a profile
-parameter that points to their own template file (validated with `path-validator.ts`).
+Users can override the template with a profile parameter that points to their own file
+(validated with `path-validator.ts`). Overridden templates go through the same ActionVetter
+gate, so an override cannot bring in an unsuitable action.
 
-Where Actions is disabled (`actions_enabled: false`), fall back to `snapshot` mode automatically
-and record that in the PR body.
+Fallbacks are explicit, never silent:
+
+- Actions disabled (`actions_enabled: false`): use `snapshot` and say so in the PR body.
+- `org-workflow` chosen but the repository cannot call the org workflow (7.6): report
+  "cannot remediate" with the reason. Use `inline-workflow` only if the profile sets
+  `fallback_mode: inline-workflow`.
 
 #### 7.4 Safety and idempotency
 
@@ -281,14 +313,118 @@ and record that in the PR body.
 - Sanitise errors as the webhook notifiers already do. Never print tokens or full API URLs that
   contain query strings.
 
+- Run ActionVetter on the final file contents of every plan, immediately before applying it.
+  If any action fails, no PR is opened for that repository and the reasons are reported. There
+  is deliberately no `--skip-vetting` flag: to use an action, approve it in the profile.
+
 #### 7.5 Permissions summary (for the docs)
 
 | Action | Fine-grained / App permission |
 |--------|-------------------------------|
 | Detect | Contents: read, Metadata: read; Actions: read (workflows) |
+| Vet actions | + Organisation Administration: read (Actions policy); public reads of action repositories and the advisory database |
 | Remediate (`snapshot`) | + Contents: write, Pull requests: write |
-| Remediate (`workflow`) | + Workflows: write (classic PAT: `repo` + `workflow`) |
+| Remediate (`org-workflow`, `inline-workflow`) | + Workflows: write (classic PAT: `repo` + `workflow`) |
+| Bootstrap `<org>/.github` | Contents, Pull requests and Workflows: write on that repository; Administration: read to check its Actions access setting |
 | Dependency check / snapshot | Dependency graph must be enabled; Contents: read |
+
+#### 7.6 Organisation default repository (`<org>/.github`)
+
+The organisation's `.github` repository becomes the single home of the SBOM workflow:
+
+```text
+<org>/.github
+├── .github/workflows/sbom.yml          # reusable workflow (on: workflow_call) — the implementation
+└── workflow-templates/
+    ├── sbom.yml                        # starter workflow: the same short caller remediation adds
+    └── sbom.properties.json            # name, description, icon for the Actions "New workflow" page
+```
+
+- **Bootstrap.** `hubhelper remediate --control HH-GH-022 --bootstrap-org` opens one PR against
+  `<org>/.github` that adds or updates these files, after ActionVetter passes. Per-repository
+  caller PRs are refused until the reusable workflow exists on that repository's default
+  branch. Their `uses:` ref is pinned to the SHA of the commit that added it. If
+  `<org>/.github` does not exist, HubHelper reports this and does not create the repository:
+  creating it changes organisation-wide defaults (community health files), which is a decision
+  for an owner.
+- **The starter workflow** lets developers add SBOM generation themselves from the Actions tab,
+  producing exactly what remediation would.
+- **Pinning the caller.** The default `caller_ref: sha` is safest, and HubHelper's caller
+  includes a Dependabot `github-actions` entry suggestion in the PR body so the SHA is kept
+  current. `caller_ref: main` rolls out changes at once, but anyone with write access to
+  `<org>/.github` could then change every repository's pipeline. Allow it only with a warning,
+  and never in `strict.yaml`.
+- **Trust in the org repository itself.** Because it now feeds every repository's CI, the
+  checks before bootstrapping or calling it are:
+  - its default branch passes HH-GH-021 (branch protection, reusing the existing fetcher);
+  - its reusable workflow passes ActionVetter;
+  - its Actions access setting permits use: `GET /repos/{org}/.github/actions/permissions/access`
+    must return `organization` (or `enterprise`) when the repository is private or internal.
+- **Visibility rules.** A public repository cannot call a reusable workflow in a private or
+  internal repository. If `<org>/.github` is private, public target repositories are reported as
+  "cannot use org workflow", and `fallback_mode` applies.
+- **Detection.** Callers of the org workflow count as `workflow` evidence (section 4). With
+  `require_vetted_generator`, the vetting result of the org workflow at the pinned SHA is used,
+  and it is cached once per run rather than once per repository.
+- **Alternative (open question 4).** Repository rulesets can require the org workflow to run on
+  every PR without per-repository files. That enforces generation at merge time rather than
+  publishing on release, needs an owner to configure it, and is not available on every plan.
+  The plan keeps per-repository callers as the default and documents rulesets as an option.
+
+### 8. Third-party action vetting — `src/services/action-vetter.ts` and HH-GH-023
+
+#### 8.1 ActionVetter
+
+`vet(refs: ActionRef[], ctx): Promise<ActionVettingResult[]>`, where `ActionRef` is
+`{ owner, repo, path?, ref }` parsed from a `uses:` value. Local (`./…`) and `docker://`
+references are reported separately (docker images: pinned by digest or not). Results are
+cached per `owner/repo@ref` for the run.
+
+| Check | How | Failure |
+|-------|-----|---------|
+| Pinned to a full SHA | `ref` is 40 hex characters | `unpinned` (tag or branch) |
+| SHA belongs to the action's own repository and matches its tag | Resolve the version comment's tag (`GET /repos/{o}/{r}/git/ref/tags/{tag}`, following annotated tags) and compare it with the SHA. Without a comment, check the commit is reachable from a tag or the default branch (`GET /repos/{o}/{r}/compare/{sha}...{default}`). This catches commits that exist only in a fork but resolve through the fork network. | `sha-mismatch` or `unreachable-sha` |
+| Allowed by the organisation's Actions policy | `GET /orgs/{org}/actions/permissions` (`allowed_actions`), and for `selected`, `GET /orgs/{org}/actions/permissions/selected-actions` (GitHub-owned, verified creators, patterns). Repository-level policy where it is stricter. | `blocked-by-org-policy` |
+| On the profile allowlist | `approved_actions` patterns (`actions/*`, `anchore/sbom-action@<sha>`) | `not-approved` |
+| No known advisories | `GET /advisories?ecosystem=actions&affects=<owner>/<repo>`, comparing affected ranges with the tag | `vulnerable` with the advisory ID |
+| Repository health | `GET /repos/{o}/{r}`: not archived, not disabled, not a fork; optional `max_action_age_days` since last push | `archived`, `fork`, `stale` |
+| Owner trust tier | GitHub-owned (`actions/*`, `github/*`), the organisation's own, or third party. Recorded for reporting and allowlist patterns. Marketplace "verified creator" status has no reliable API, so it is taken from the org policy result rather than guessed. | — (information only) |
+
+Everything an action resolves to is vetted, not only the top level: composite actions
+(`action.yml` with `runs.using: composite`) and reusable workflows are expanded to a fixed depth
+(default 3), and nested `uses:` are vetted too.
+
+#### 8.2 HH-GH-023 — Third-party actions are pinned and approved
+
+```yaml
+- id: HH-GH-023
+  statement: >
+    Workflows SHOULD only use third-party actions that are pinned to a verified commit
+    SHA, allowed by the organisation's Actions policy, approved in the policy profile,
+    and free of known advisories.
+  family: Supply Chain
+  evaluator:
+    kind: github.workflow
+    detector: third-party-action-vetting
+  parameter:
+    - id: approved_actions     # string-array; empty = only org policy and other checks apply
+    - id: require_sha_pinning  # boolean, default true
+    - id: allow_github_owned_tags  # boolean, default false
+    - id: max_action_age_days  # number, default 0 (off)
+    - id: max_depth            # number, default 3
+  default-severity: medium     # vulnerable → elevated to high in the evaluator
+  mappings:
+    NIST-800-53: [SR-3, SR-5, SA-9, CM-7]
+    CIS-Controls: ["16.4", "2.5"]
+```
+
+- It reuses the workflow files and `uses:` references collected for HH-GH-022, so a profile
+  that has both controls does not read the workflows twice. On its own it collects them the
+  same way (gated on the control being in the profile, as in section 5).
+- There is one issue per repository and action, with the failing checks listed, so SARIF and
+  console output are not flooded with one issue per workflow line.
+- `default.yaml` includes it at medium with an empty allowlist (only pinning, org policy and
+  advisories apply). `strict.yaml` sets `high` and ships an example `approved_actions` list.
 
 ## Testing
 
@@ -298,7 +434,10 @@ All tests go in `src/__tests__/`, with Octokit mocked, aiming for at least 75% c
 |-----------|--------|
 | `sbom-fetcher.test.ts` | Pattern matching for each default glob; SPDX and CycloneDX sniffing; truncated tree leading to `incomplete`; 404 on releases; workflow detection through `uses:` and `run:`; malformed workflow YAML ignored, not thrown; dependency graph 403 leaving `hasDependencies` undefined. |
 | `sbom-presence-evaluator.test.ts` | Compliant for each source; missing; source not allowed by profile; format not accepted; archived, fork and no-dependency skips; `notAssessed` when no snapshots exist; parameter validation (unknown source, empty arrays). |
-| `sbom-remediator.test.ts` | Workflow plan content (pinned SHAs, permissions); snapshot plan; Actions-disabled fallback; existing PR leading to a skip; no push permission leading to a skip. |
+| `sbom-remediator.test.ts` | Caller plan pins the org workflow SHA; inline and snapshot plans; Actions-disabled fallback; existing PR leading to a skip; no push permission leading to a skip; caller refused before bootstrap; public repository with a private org repository; `fallback_mode` honoured, never silent. |
+| `org-workflow-bootstrap.test.ts` | Missing `<org>/.github` reported, not created; access level check; HH-GH-021 failure blocks bootstrap; template files (reusable, starter, properties) generated; existing up-to-date files mean no PR. |
+| `action-vetter.test.ts` | Each check in 8.1 passing and failing; annotated tags; fork-network SHA rejected; org policy `all`, `local_only` and `selected` (patterns, GitHub-owned, verified); advisory range matching; composite and reusable expansion with depth limit and cycle guard; caching; `docker://` and local refs. |
+| `third-party-action-evaluator.test.ts` | One issue per repository and action; severity raised for advisories; allowlist matching; parameter validation. |
 | `pull-request-applier.test.ts` | Branch, tree, commit and PR call sequence; cleanup of the branch when PR creation fails; `--max-prs` limit. |
 | `remediate-command.test.ts` | Dry run makes no write calls; `--from` JSON filtering; `--apply` path. |
 | Policy tests | Catalog and profile load with HH-GH-022; strict tailoring applies; compliance reporter shows the CM-8 and CIS 2.1 mappings. |
@@ -319,15 +458,20 @@ All tests go in `src/__tests__/`, with Octokit mocked, aiming for at least 75% c
 Each phase is its own PR with conventional-commit titles, and each must pass
 `npm run lint && npm run build && npm test`.
 
-1. **`feat(policy): add HH-GH-022 SBOM presence control`**: types, `sbom-fetcher`, evaluator,
-   catalog and profiles, `analyze` and `watch` wiring, tests, docs. Delivers detection.
-2. **`feat(remediation): add remediate command with SBOM workflow mode`**: Remediator
-   interface, `PullRequestApplier`, workflow template, dry run and `--apply`, tests, docs.
-3. **`feat(remediation): add SBOM snapshot mode`**: dependency graph export, Actions-disabled
+1. **`feat(policy): add HH-GH-022 SBOM presence control`**: types, `sbom-fetcher` (including
+   org-workflow callers), evaluator, catalog and profiles, `analyze` and `watch` wiring, tests,
+   docs. Delivers detection.
+2. **`feat(policy): add ActionVetter and HH-GH-023 third-party action control`**: the vetter,
+   the evaluator, and `require_vetted_generator` for HH-GH-022. This must land before any
+   remediation, because remediation depends on it.
+3. **`feat(remediation): add remediate command with org SBOM workflow`**: Remediator interface,
+   `PullRequestApplier`, shared template, `--bootstrap-org`, caller PRs, `inline-workflow`
+   mode, dry run and `--apply`.
+4. **`feat(remediation): add SBOM snapshot mode`**: dependency graph export, Actions-disabled
    fallback.
 
-Phase 1 is useful on its own, and teams can review the scale of the gap before any write
-access is granted.
+Phases 1 and 2 are read-only and useful on their own: teams can review the size of the gap,
+and the state of their third-party actions, before any write access is granted.
 
 ## Open questions
 
@@ -340,11 +484,19 @@ access is granted.
 3. **Generator choice for `workflow` mode.** The dependency graph SBOM API needs no third-party
    action, but reflects only manifests GitHub understands. `anchore/sbom-action` (Syft) covers
    more ecosystems but adds a supply-chain dependency. The proposed default is the dependency
-   graph, with Syft available through the template override.
+   graph, with Syft available through the template override. Syft must then pass ActionVetter.
+4. **Rulesets instead of per-repository callers?** An owner could require the org workflow
+   through repository rulesets, with no PRs to each repository. The plan keeps callers as the
+   default (they also publish on release) and documents rulesets as an option.
+5. **Who maintains `approved_actions`?** A list in the profile is simple but duplicates the
+   organisation's own Actions policy. An option is to treat the organisation's `selected`
+   patterns as the allowlist and keep the profile list only for extra restrictions.
 
 ## Future work
 
-- HH-GH-023: SBOM freshness (latest SBOM older than the last change to a manifest or lockfile).
+- `hubhelper remediate --control HH-GH-023`: pin unpinned actions to the SHA of their current
+  tag, through PRs, with the same vetting and safety rules.
+- HH-GH-024: SBOM freshness (latest SBOM older than the last change to a manifest or lockfile).
 - Verify signed SBOM attestations (`actions/attest-sbom`) through the attestations API.
 - Validate SBOM content against NTIA minimum elements.
 - Webhook verdicts on `push` and `release` events, using the same evaluator.
