@@ -197,4 +197,17 @@ export class PolicyEngine {
   getPolicy(): ResolvedPolicy | null {
     return this.policy;
   }
+
+  /**
+   * Whether the loaded policy will run a control. Callers use this to skip
+   * collecting data that only that control needs. Disabled controls and an
+   * unloaded policy both answer false.
+   */
+  includesControl(controlId: string): boolean {
+    return (
+      this.policy?.controls.some(
+        (control) => control.id === controlId && control.state !== 'disabled'
+      ) ?? false
+    );
+  }
 }

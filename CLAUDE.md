@@ -381,7 +381,8 @@ npm run docs:validate    # Check internal links
 
 ## Architecture
 
-**CLI entry point:** `src/index.ts` — Commander.js with `analyze`, `check-repo`, `query`, `watch` (polling, or `--mode webhook`), and `stream` commands.
+**CLI entry point:** `src/index.ts` — `analyze` loads the policy (`src/cli/analyze-policy.ts`) before fetching, so a bad
+profile fails before any GitHub call. Commander.js with `analyze`, `check-repo`, `query`, `watch` (polling, or `--mode webhook`), and `stream` commands.
 
 **Policy-driven data flow:**
 ```
@@ -417,7 +418,8 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `branch-protection.yaml` — HH-GH-021 only; used for the compliance verdict on webhook alerts
 
 - **policy/** — Policy engine infrastructure
-  - `engine.ts` — Orchestrates policy evaluation
+  - `engine.ts` — Orchestrates policy evaluation; `includesControl(id)` tells callers whether a control will run,
+    so data only one control needs is fetched only when that control is in the profile
   - `loader.ts` — Parses and validates YAML policies
   - `resolver.ts` — Resolves controls with tailoring
   - `evaluator-registry.ts` — Decorator-based evaluator registration

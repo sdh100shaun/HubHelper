@@ -369,6 +369,9 @@ current directory has its own `policies/default.yaml` or `policies/strict.yaml`,
 Create custom profiles by extending the catalog in `policies/catalog.yaml`. Custom profile paths must be `.yaml`
 or `.yml` files inside the current directory.
 
+`analyze` loads and checks the profile before it calls GitHub, so a missing or invalid profile fails straight away
+rather than after the organisation has been fetched.
+
 ## Run Weekly with GitHub Agentic Workflows
 
 HubHelper ships a [GitHub Agentic Workflow](https://github.github.com/gh-aw/) that runs a weekly policy scan of your

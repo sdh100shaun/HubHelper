@@ -7,9 +7,9 @@ import { config } from 'dotenv';
 import ora from 'ora';
 import { AIAnalyzer } from './analyzers/ai-analyzer.js';
 import { SecurityAnalyzer } from './analyzers/security-analyzer.js';
+import { loadAnalysisPolicy } from './cli/analyze-policy.js';
 import { buildCopilotCommand } from './cli/copilot-command.js';
-import type { PolicyEngineResult } from './policy/engine.js';
-import { PolicyEngine } from './policy/engine.js';
+import type { PolicyEngine, PolicyEngineResult } from './policy/engine.js';
 import { BUILT_IN_PROFILES, resolveProfilePath } from './policy/profile-resolver.js';
 import { ComplianceReporter } from './reporters/compliance-reporter.js';
 import { ConsoleReporter } from './reporters/console-reporter.js';
@@ -214,8 +214,27 @@ program
       consoleReporter.printInfo(`Analyzing organization: ${org}`);
       consoleReporter.printInfo(`Looking back ${days} days\n`);
 
+      const spinner = ora();
+
+      // Load the policy before fetching: a bad profile then fails before any GitHub
+      // call, and fetching can be limited to what the profile's controls need.
+      let policyEngine: PolicyEngine | undefined;
+      if (!options.legacy) {
+        spinner.start('Loading policy...');
+        try {
+          const loaded = await loadAnalysisPolicy(options.profile, {
+            bundledDir: BUNDLED_POLICIES_DIR,
+          });
+          policyEngine = loaded.engine;
+          spinner.succeed(`Policy loaded: ${loaded.profilePath}`);
+        } catch (error) {
+          spinner.fail('Failed to load policy');
+          throw error;
+        }
+      }
+
       // Fetch data
-      const spinner = ora('Fetching repositories...').start();
+      spinner.start('Fetching repositories...');
       const fetcher = new GitHubFetcher(authConfig, org);
 
       const repositories = await fetcher.getRepositories();
@@ -237,29 +256,14 @@ program
       let analysisResult: AnalysisResult;
       let engineResultForSarif: PolicyEngineResult | undefined;
 
-      if (options.legacy) {
+      if (options.legacy || !policyEngine) {
         // Legacy hardcoded analysis
         spinner.start('Analyzing security issues (legacy mode)...');
         const analyzer = new SecurityAnalyzer();
         analysisResult = analyzer.generateAnalysisResult(repositories, pullRequests, workflowRuns);
         spinner.succeed('Analysis complete (legacy mode)');
       } else {
-        // Policy-driven analysis (default)
-        const profilePath = resolveProfilePath(options.profile, {
-          bundledDir: BUNDLED_POLICIES_DIR,
-        });
-
-        spinner.start(`Loading policy: ${profilePath}...`);
-        const policyEngine = new PolicyEngine();
-
-        try {
-          await policyEngine.loadPolicy(profilePath);
-          spinner.succeed(`Policy loaded: ${profilePath}`);
-        } catch (error) {
-          spinner.fail('Failed to load policy');
-          throw error;
-        }
-
+        // Policy-driven analysis (default); the policy was loaded before fetching.
         spinner.start('Analyzing with policy-driven evaluation...');
         const engineResult = await policyEngine.evaluate(
           repositories,

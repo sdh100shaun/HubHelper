@@ -18,7 +18,7 @@ divides the work between GitHub and HubHelper:
   SBOM, the ruleset is what creates one, with no per-repository files or pull requests.
 - **The organisation's Actions policy decides which actions may run.** HubHelper does not keep
   its own allowlist or repeat the policy's allowlist and SHA-pinning checks.
-- **HubHelper only checks** (`analyze` and `watch`, read-only, as now):
+- **HubHelper only checks** (`analyze`, read-only, as now):
   - **HH-GH-022:** the SBOM ruleset exists, is active and covers each repository. The workflow it
     requires is sound. Other SBOM evidence (committed files, release assets, a repository's own
     workflow) is recognised too.
@@ -286,7 +286,7 @@ cached per `owner/repo@ref` for the run.
     CIS-Controls: ["2.5", "16.4"]
 ```
 
-### 5. Wiring into `analyze` and `watch`
+### 5. Wiring into `analyze`
 
 `src/index.ts` currently fetches repositories (around line 221) **before** it loads the policy
 (around line 253). The change:
@@ -299,7 +299,15 @@ cached per `owner/repo@ref` for the run.
 3. Pass the organisation-level snapshots to the engine through `EvaluationContext`.
 
 Profiles without these controls make no extra calls. A missing or invalid profile now fails
-before any GitHub call. Apply the same change in `watch-orchestrator.ts`.
+before any GitHub call.
+
+**Phase 1 status: done** (`src/cli/analyze-policy.ts`, `PolicyEngine.includesControl`).
+
+**`watch` (polling) is not covered.** `watch-orchestrator.ts` does not use the policy engine:
+it runs the legacy `SecurityAnalyzer`, so neither HH-GH-022 nor HH-GH-023 can run there until
+`watch` moves to the policy engine. That is a separate change with its own behaviour impact (its
+findings and fingerprints would change), so it is listed under Open questions rather than
+folded into these phases.
 
 ### 6. HH-GH-022 evaluator — `src/evaluators/sbom-presence-evaluator.ts`
 
@@ -365,8 +373,8 @@ All tests go in `src/__tests__/`, with Octokit mocked, aiming for at least 75% c
 Each phase is a separate pull request with a conventional-commit title. Each must pass
 `npm run lint && npm run build && npm test`.
 
-1. **`refactor(cli): load policy before fetching in analyze and watch`**: the reorder and
-   `includesControl`, with no behaviour change.
+1. **`refactor(cli): load policy before fetching in analyze`**: the reorder and
+   `includesControl`, with no change to results. **Done.**
 2. **`feat(policy): add HH-GH-022 SBOM control with org ruleset detection`**: both fetchers,
    evaluator, catalog and profiles, template, guide. Includes the GitHub behaviour checks in
    section 1.
@@ -380,7 +388,10 @@ Each phase is a separate pull request with a conventional-commit title. Each mus
    repositories that publish releases?
 2. **Bypass actors.** Should a ruleset that lets anyone other than organisation owners bypass it
    be a finding, or only reported in details (current plan)?
-3. **Excluded repositories.** Should repositories excluded from the ruleset on purpose (by name
+3. **`watch` on the policy engine.** Polling `watch` uses the legacy analyser. Should it move to
+   the policy engine (and so gain HH-GH-021 to HH-GH-023), accepting that its existing findings
+   and fingerprints change?
+4. **Excluded repositories.** Should repositories excluded from the ruleset on purpose (by name
    or custom property) be skipped rather than reported? One option is a profile parameter
    listing accepted exclusions.
 

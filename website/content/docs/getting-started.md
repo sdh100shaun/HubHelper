@@ -378,6 +378,14 @@ Add to your CI pipeline (e.g., GitHub Actions):
 - Ensure your token has access to the organisation
 - Check that you're a member of the organisation
 
+### Policy Profile Errors
+
+**Error**: "Policy profile not found" or "Failed to load policy"
+
+**Solution**: `analyze` checks the profile before it contacts GitHub, so this appears straight away. Use a built-in
+profile name (`default` or `strict`) or the path of a `.yaml`/`.yml` file inside the current directory, and check that
+the file is valid YAML that references the catalogue.
+
 ### File Path Security Errors
 
 **Error**: "Security error: path traversal detected"

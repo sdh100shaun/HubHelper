@@ -35,6 +35,9 @@ All notable changes to HubHelper are recorded here. The format follows
 - A `policies/default.yaml` or `policies/strict.yaml` in the current directory still takes precedence over the
   bundled copy.
 - Package metadata now points at the `sdh100shaun/HubHelper` repository and the documentation site.
+- `analyze` now loads the policy profile before fetching from GitHub. A missing or invalid profile fails at once,
+  without using API rate limit, instead of after the whole organisation has been fetched. Results are unchanged;
+  `--legacy` still loads no profile.
 
 ### Removed
 
