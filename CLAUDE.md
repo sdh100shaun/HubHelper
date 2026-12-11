@@ -420,7 +420,8 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
 - **policy/** — Policy engine infrastructure
   - `engine.ts` — Orchestrates policy evaluation; `includesControl(id)` tells callers whether a control will run,
     so data only one control needs is fetched only when that control is in the profile
-  - `loader.ts` — Parses and validates YAML policies
+  - `loader.ts` — Parses and validates YAML policies; `resolveCatalogPath` only allows a `.yaml`/`.yml` catalogue
+    inside the profile's directory or the working directory (symlinks resolved)
   - `resolver.ts` — Resolves controls with tailoring
   - `evaluator-registry.ts` — Decorator-based evaluator registration
   - `types.ts` — Zod schemas and TypeScript types
@@ -479,6 +480,8 @@ The handler is shared: the Lambda verifies signatures; the CLI trusts the IAM-au
   - `path-validator.ts` — Path traversal prevention
   - `html-sanitizer.ts` — XSS prevention
   - `security-utils.ts` — Shared `isSecurityRelated()` helper (keyword/label/file detection)
+  - `debug.ts` — Debug mode (global `--debug` or `HUBHELPER_DEBUG=1`); `ConsoleReporter.printError` only prints stack
+    traces when it is on
 
 - **types/index.ts** — Core interfaces: `Repository`, `PullRequest`, `Workflow`, `SecurityIssue`, `AnalysisResult`, `OrganizationActivity`, `GitHubEvent`, `StreamConfig`, `StreamEventResult`
 

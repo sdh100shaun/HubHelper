@@ -386,6 +386,17 @@ Add to your CI pipeline (e.g., GitHub Actions):
 profile name (`default` or `strict`) or the path of a `.yaml`/`.yml` file inside the current directory, and check that
 the file is valid YAML that references the catalogue.
 
+### Catalogue Reference Errors
+
+**Error**: "Catalog reference ... must be a .yaml or .yml file in the profile's directory or the current directory"
+
+**Solution**: Your profile's `catalog-ref.href` points outside the allowed directories. Copy the catalogue beside the
+profile, or into the directory you run HubHelper from, and use a relative path such as `./catalog.yaml`.
+
+### Seeing More Detail
+
+Errors are shown without stack traces. Add `--debug` (or set `HUBHELPER_DEBUG=1`) to see them when reporting a problem.
+
 ### File Path Security Errors
 
 **Error**: "Security error: path traversal detected"

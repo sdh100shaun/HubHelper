@@ -3,6 +3,7 @@ jest.mock('chalk');
 
 import { ConsoleReporter } from '../reporters/console-reporter';
 import type { AnalysisResult } from '../types/index';
+import { setDebugMode } from '../utils/debug';
 
 // Mock console methods
 const mockLog = jest.spyOn(console, 'log').mockImplementation();
@@ -43,11 +44,52 @@ describe('ConsoleReporter', () => {
       expect(mockLog).toHaveBeenCalled();
     });
 
-    it('should handle error with stack trace', () => {
-      const error = new Error('Test error with stack');
-      error.stack = 'Stack trace here';
-      reporter.printError(error);
-      expect(mockLog).toHaveBeenCalled();
+    describe('stack traces', () => {
+      const output = () => mockLog.mock.calls.flat().join('\n');
+      const originalEnv = process.env.HUBHELPER_DEBUG;
+
+      afterEach(() => {
+        setDebugMode(false);
+        if (originalEnv === undefined) delete process.env.HUBHELPER_DEBUG;
+        else process.env.HUBHELPER_DEBUG = originalEnv;
+      });
+
+      it('hides the stack and points to --debug by default', () => {
+        delete process.env.HUBHELPER_DEBUG;
+        const error = new Error('Test error with stack');
+        error.stack = 'Stack trace here /secret/install/path';
+        reporter.printError(error);
+
+        expect(output()).toContain('Test error with stack');
+        expect(output()).not.toContain('/secret/install/path');
+        expect(output()).toContain('--debug');
+      });
+
+      it('shows the stack when --debug is set', () => {
+        setDebugMode(true);
+        const error = new Error('Test error with stack');
+        error.stack = 'Stack trace here';
+        reporter.printError(error);
+
+        expect(output()).toContain('Stack trace here');
+      });
+
+      it('shows the stack when HUBHELPER_DEBUG is set', () => {
+        process.env.HUBHELPER_DEBUG = 'true';
+        const error = new Error('Test error with stack');
+        error.stack = 'Stack trace here';
+        reporter.printError(error);
+
+        expect(output()).toContain('Stack trace here');
+      });
+
+      it('prints no hint when the error has no stack', () => {
+        const error = new Error('No stack');
+        error.stack = undefined;
+        reporter.printError(error);
+
+        expect(output()).not.toContain('--debug');
+      });
     });
   });
 

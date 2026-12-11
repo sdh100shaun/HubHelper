@@ -101,17 +101,62 @@ export async function loadProfile(filePath: string): Promise<Profile> {
   }
 }
 
+const CATALOG_EXTENSIONS = new Set(['.yaml', '.yml']);
+
+/** True when `target` is `root` or inside it. Both must be absolute, real paths. */
+function isWithin(root: string, target: string): boolean {
+  const relativePath = path.relative(root, target);
+  return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath));
+}
+
+/**
+ * Resolve a profile's `catalog-ref.href` and check it is safe to load.
+ *
+ * A profile may only reference a `.yaml`/`.yml` catalog inside its own
+ * directory or the current working directory. Without this, a profile from
+ * an untrusted source could load controls and severities from anywhere on
+ * disk. Symbolic links are resolved before the check, so a link inside an
+ * allowed directory cannot point outside it.
+ */
+export async function resolveCatalogPath(href: string, profilePath: string): Promise<string> {
+  const profileDir = path.dirname(path.resolve(profilePath));
+  const catalogPath = path.resolve(profileDir, href);
+  const rejection = `Catalog reference "${href}" must be a .yaml or .yml file in the profile's directory or the current directory`;
+
+  if (href.includes('\0') || !CATALOG_EXTENSIONS.has(path.extname(catalogPath).toLowerCase())) {
+    throw new PolicyLoadError(rejection, profilePath);
+  }
+
+  let realCatalog: string;
+  try {
+    realCatalog = await fs.realpath(catalogPath);
+  } catch (error) {
+    throw new PolicyLoadError(
+      `Catalog not found: ${href}`,
+      profilePath,
+      error instanceof Error ? error : undefined
+    );
+  }
+
+  const roots = await Promise.all([fs.realpath(profileDir), fs.realpath(process.cwd())]);
+  if (!roots.some((root) => isWithin(root, realCatalog))) {
+    throw new PolicyLoadError(rejection, profilePath);
+  }
+
+  return realCatalog;
+}
+
 /**
  * Load catalog referenced by a profile
  *
- * Resolves the catalog href relative to the profile's directory.
+ * Resolves the catalog href relative to the profile's directory, and only
+ * within the directories `resolveCatalogPath` allows.
  */
 export async function loadCatalogForProfile(
   profile: Profile,
   profilePath: string
 ): Promise<Catalog> {
-  const profileDir = path.dirname(path.resolve(profilePath));
-  const catalogPath = path.resolve(profileDir, profile['catalog-ref'].href);
+  const catalogPath = await resolveCatalogPath(profile['catalog-ref'].href, profilePath);
 
   const catalog = await loadCatalog(catalogPath);
 

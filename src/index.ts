@@ -28,6 +28,7 @@ import { WatchOrchestrator } from './services/watch-orchestrator.js';
 import { WebhookWatchRunner } from './services/webhook-watch.js';
 import type { AnalysisResult, StreamConfig } from './types/index.js';
 import type { WatchConfig } from './types/watch.js';
+import { setDebugMode } from './utils/debug.js';
 import {
   validateDays,
   validateGitHubToken,
@@ -155,7 +156,11 @@ const program = new Command();
 program
   .name('gh-tools')
   .description('AI-powered tools to visualize GitHub activity and flag security issues')
-  .version('1.0.0');
+  .version('1.0.0')
+  .option('--debug', 'Show stack traces in error output (or set HUBHELPER_DEBUG=1)')
+  .hook('preAction', (thisCommand) => {
+    setDebugMode(thisCommand.opts().debug === true);
+  });
 
 program
   .command('analyze')

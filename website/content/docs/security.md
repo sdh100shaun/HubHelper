@@ -113,7 +113,33 @@ Only safe file types are permitted:
 - `.php`, `.asp`, `.jsp` - Server scripts
 - No extension files
 
-### 3. Input Validation
+#### Policy Catalogue References
+
+A policy profile names its catalogue in `catalog-ref.href`. HubHelper only loads a catalogue that is a `.yaml` or
+`.yml` file inside the profile's own directory or the current directory. Symbolic links are followed before this
+check, so a link cannot point outside those directories. This stops a profile from an untrusted source loading
+controls and severities from elsewhere on disk.
+
+```yaml
+catalog-ref:
+  href: ./catalog.yaml          # ✅ beside the profile
+  # href: ../catalog.yaml       # ✅ only if that is still inside the current directory
+  # href: /etc/other.yaml       # ❌ rejected
+```
+
+### 3. Error Output
+
+Error messages are printed without stack traces by default, because stack traces show install and source paths.
+To see them when diagnosing a problem, add the global `--debug` flag or set `HUBHELPER_DEBUG=1`:
+
+```bash
+hubhelper analyze --org <org> --debug
+HUBHELPER_DEBUG=1 hubhelper analyze --org <org>
+```
+
+Share debug output with care: it can include file paths from your machine.
+
+### 4. Input Validation
 
 All user inputs are validated before processing:
 
@@ -160,7 +186,7 @@ validateGitHubToken(token); // Checks:
 
 **Note**: Full token validation happens during GitHub API authentication.
 
-### 4. Security Testing
+### 5. Security Testing
 
 Comprehensive test coverage ensures security features work correctly:
 

@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import type { AnalysisResult, SecurityIssue } from '../types/index.js';
+import { isDebugMode } from '../utils/debug.js';
 
 export class ConsoleReporter {
   printAnalysisResult(result: AnalysisResult, aiInsights?: string): void {
@@ -207,8 +208,13 @@ export class ConsoleReporter {
   printError(error: Error): void {
     console.log(`\n${chalk.red.bold('❌ Error:')}`);
     console.log(chalk.red(error.message));
+    // Stack traces expose install and source paths, so they are only shown in debug mode.
     if (error.stack) {
-      console.log(chalk.gray(error.stack));
+      if (isDebugMode()) {
+        console.log(chalk.gray(error.stack));
+      } else {
+        console.log(chalk.gray('Run with --debug (or HUBHELPER_DEBUG=1) to see the stack trace.'));
+      }
     }
     console.log();
   }

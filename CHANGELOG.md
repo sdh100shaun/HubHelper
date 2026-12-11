@@ -39,6 +39,14 @@ All notable changes to HubHelper are recorded here. The format follows
   without using API rate limit, instead of after the whole organisation has been fetched. Results are unchanged;
   `--legacy` still loads no profile.
 
+### Security
+
+- A policy profile's `catalog-ref.href` must now point to a `.yaml`/`.yml` file inside the profile's own directory or
+  the current directory, with symbolic links resolved first. Previously a profile could load a catalogue from
+  anywhere on disk. The bundled profiles are unaffected.
+- Error output no longer prints stack traces, which exposed install and source paths. Use the new global `--debug`
+  flag, or set `HUBHELPER_DEBUG=1`, to show them.
+
 ### Removed
 
 - `.github/workflows/scheduled-security-scan.yml`, which installed a package that doesn't exist. The agentic
