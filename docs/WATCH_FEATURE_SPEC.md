@@ -61,7 +61,7 @@ New issues: 1
 
 🚨 HIGH SEVERITY:
   🔀 Self-merge in myorg/payment-service
-     PR #834 was self-merged by engineer@myorg.com
+     PR #834 was self-merged by engineer@example.com
      URL: https://github.com/myorg/payment-service/pull/834
      First seen: Just now
 
@@ -168,7 +168,7 @@ hubhelper watch --org myorg --once
 
 🚨 HIGH SEVERITY:
   🔀 Self-merge in myorg/backend
-     PR #123 was self-merged by dev@myorg.com
+     PR #123 was self-merged by dev@example.com
 
 ⚠️ MEDIUM SEVERITY:
   ⚙️ GitHub Actions disabled in myorg/legacy-app

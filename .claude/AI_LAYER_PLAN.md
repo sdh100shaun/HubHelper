@@ -200,7 +200,7 @@ class AIExplainerService {
 
   AI Analysis
   ───────────
-  Alice's email (alice@acme-vendor.com) identifies her as a third-party
+  Alice's email (alice@vendor.example.com) identifies her as a third-party
   contractor. Access to internal-api exposes proprietary business logic to an
   external party, violating least-privilege and your contractor access policy.
 

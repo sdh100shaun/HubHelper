@@ -44,4 +44,4 @@ Profile: `catalog-ref`, `controls.include`, `controls.tailoring`, `scope`, `repo
 - SARIF works with GitHub
 - README <200 words
 
-See full plan at: https://claude.ai/code/session_013sbxhgHPBWxVEuzT9Jn4Xb
+The full plan was drafted in a private working session and is not published.

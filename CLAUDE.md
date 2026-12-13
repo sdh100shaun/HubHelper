@@ -216,6 +216,7 @@ The PR title is used as the squash-merge commit message, so it must be valid on 
 5. ✅ Documentation updated (if applicable)
 6. ✅ CHANGELOG updated (for user-facing changes)
 7. ✅ No sensitive data in commits
+8. ✅ Plan files checked for sensitive information (see "Plans and Design Docs Are Public")
 
 ## Security Practices
 
@@ -225,6 +226,25 @@ The PR title is used as the squash-merge commit message, so it must be valid on 
 - Use environment variables (`process.env`)
 - Store sensitive config in `.env` (gitignored)
 - Use `.env.example` for templates
+
+### Plans and Design Docs Are Public
+This repository is public, so every pushed plan, spec or RFC (`docs/`, `docs/rfcs/`, `.claude/`) is
+published. Before committing or pushing a new or changed plan file, Claude **MUST** review the diff for
+sensitive information and redact anything found:
+- Tokens, keys, passwords, webhook URLs, private keys, AWS account IDs or ARNs
+- Real organisation, repository or user names other than this project's own; use `<org>`, `myorg`, `<user>`
+- Email addresses: use `example.com` addresses only (RFC 2606), never a domain that could be real
+- Internal or private URLs and hostnames, including Claude session links (`claude.ai/code/session_...`),
+  API Gateway or relay endpoints, and local paths such as `/home/...`, `/Users/...` or scratchpad paths
+- Real output from production runs, customer data or security findings about real systems
+
+Quick scan before pushing (review every match by hand; no match is not proof of safety):
+```bash
+git diff --cached -- docs .claude | grep -nE \
+  'gh[pousr]_|github_pat_|AKIA|xox[abpr]-|hooks\.slack\.com|webhook\.office\.com|BEGIN .*KEY|arn:aws:|[0-9]{12}|@[A-Za-z0-9.-]+\.[a-z]{2,}|https?://|/home/|/Users/|claude\.ai/code'
+```
+If something sensitive has already been pushed, redact it in a new commit and tell the user: it remains in
+git history, and a real secret must be revoked or rotated, not just removed.
 
 ### Dependencies
 - Run `npm audit` regularly
