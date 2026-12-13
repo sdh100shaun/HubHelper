@@ -1,0 +1,53 @@
+# Maps source paths to the documentation pages that describe them.
+#
+# Used by the auto-docs workflow (.github/workflows/auto-docs.md): for each file a
+# pull request changes, every entry whose `match` globs cover it adds its `docs`
+# pages to the list the agent reads first. The agent may still edit other pages,
+# or add a new page when nothing here fits.
+#
+# Paths in `docs` are site paths; the page is website/content<path minus trailing
+# slash>.md (for example /docs/security/ is website/content/docs/security.md).
+
+- match: ['src/index.ts', 'src/cli/**']
+  docs: ['/docs/api-reference/', '/docs/getting-started/']
+
+- match: ['policies/**', 'src/policy/**', 'src/evaluators/**']
+  docs: ['/docs/features/policy-standards/', '/docs/features/bring-your-own-policy/']
+
+- match: ['src/services/webhooks/**', 'src/services/webhook-watch.ts', 'src/hosted/**', 'infra/**']
+  docs: ['/docs/features/webhook-monitoring/', '/docs/github-app/']
+
+- match:
+    - 'src/analyzers/**'
+    - 'src/services/copilot-ai-client.ts'
+    - 'src/services/copilot-client-config.ts'
+    - 'src/services/copilot-service.ts'
+    - 'src/services/policy-author.ts'
+  docs: ['/docs/features/ai-integration/']
+
+- match: ['src/services/copilot/**', 'src/cli/copilot-command.ts']
+  docs: ['/docs/features/copilot-insights/']
+
+- match:
+    - 'src/services/github-events-fetcher.ts'
+    - 'src/services/realtime-orchestrator.ts'
+    - 'src/reporters/stream-reporter.ts'
+  docs: ['/docs/api-reference/']
+
+- match: ['src/services/watch-orchestrator.ts', 'src/services/state-manager.ts']
+  docs: ['/docs/api-reference/']
+
+- match: ['src/reporters/**']
+  docs: ['/docs/api-reference/', '/docs/features/policy-standards/']
+
+- match:
+    - 'src/utils/input-validator.ts'
+    - 'src/services/github-fetcher.ts'
+    - 'src/services/github-auth.ts'
+  docs: ['/docs/authentication/', '/docs/github-app/']
+
+- match: ['src/utils/path-validator.ts', 'src/utils/html-sanitizer.ts', 'SECURITY.md']
+  docs: ['/docs/security/']
+
+- match: ['gh-aw/**']
+  docs: ['/docs/agentic-workflows/']

@@ -1,0 +1,49 @@
+name: Auto-docs guard
+
+# Commits pushed by the auto-docs agentic workflow (auto-docs.md) carry [auto-docs]
+# in their subject. This checks, independently of that workflow's own safe-output
+# allowlist, that every such commit only changes documentation.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-docs-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Auto-docs commits only change docs
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Check auto-docs commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          shas=$(git log --format='%H %s' "$BASE_SHA..$HEAD_SHA" | grep -F '[auto-docs]' | cut -d' ' -f1 || true)
+          if [ -z "$shas" ]; then
+            echo "No auto-docs commits in this pull request."
+            exit 0
+          fi
+          for sha in $shas; do
+            echo "Checking $sha"
+            git diff-tree --no-commit-id --name-only -r "$sha" | node scripts/auto-docs-guard.ts
+          done

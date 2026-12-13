@@ -27,6 +27,9 @@ All notable changes to HubHelper are recorded here. The format follows
 - **Finding identity in JSON reports**: `schema_version`, and `control_id` plus a stable `fingerprint` on every
   issue, so automation can tell new findings from ones already reported.
 - CI job (`gh-aw-validate.yml`) that compiles the agentic workflows in strict mode.
+- **Auto-docs workflow** (`.github/workflows/auto-docs.md`): on `feat` and `fix` pull requests, a Copilot
+  agent drafts or updates the documentation, pushes it to the pull request for review, and comments with what
+  it changed, or that nothing was needed. `docs:generate` runs it on demand; `docs:skip` turns it off.
 
 ### Changed
 
