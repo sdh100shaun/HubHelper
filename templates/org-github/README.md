@@ -2,7 +2,7 @@
 
 These files mirror the layout of your organisation's `.github` repository. Together with an
 organisation ruleset, they make every repository generate a Software Bill of Materials on each
-pull request. HubHelper's HH-GH-022 control checks the result.
+pull request. HubHelper's HH-GH-023 control checks the result.
 
 | File | Purpose |
 |------|---------|

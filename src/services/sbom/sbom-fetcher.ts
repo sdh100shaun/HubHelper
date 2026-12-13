@@ -1,5 +1,5 @@
 /**
- * Per-repository SBOM evidence for HH-GH-022.
+ * Per-repository SBOM evidence for HH-GH-023.
  *
  * Sources are checked in the profile's order and collection stops at the
  * first accepted evidence, so a repository covered by the organisation's SBOM

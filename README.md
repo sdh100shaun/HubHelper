@@ -364,13 +364,13 @@ HubHelper uses YAML-based policy profiles to define security controls:
 - `policies/branch-protection.yaml` - Default branch protection (HH-GH-021), used for the compliance verdict in
   `watch --mode webhook`
 
-The `default` and `strict` profiles include **HH-GH-022 SBOM generated or present**: every active repository must
+The `default` and `strict` profiles include **HH-GH-023 SBOM generated or present**: every active repository must
 produce a Software Bill of Materials, ideally through an organisation ruleset that requires one workflow from
 `<org>/.github`. This adds about one to five read-only API requests per repository to `analyze`. Starter files
 are in `templates/org-github/`; see the
 [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
 
-They also include **HH-GH-023 Actions policy and actions in use**: the organisation's Actions policy must restrict
+They also include **HH-GH-024 Actions policy and actions in use**: the organisation's Actions policy must restrict
 which actions may run and require SHA pinning, and the actions workflows use must be free of known advisories,
 pinned to commits from their own repository, and maintained. HubHelper checks the policy's settings rather than
 keeping its own allow-list. It reads every active repository's workflow files, so on a large organisation set

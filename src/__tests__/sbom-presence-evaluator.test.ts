@@ -14,7 +14,7 @@ import type {
 
 const PARAMS: Record<string, unknown> = (() => {
   const catalog = parseYaml(readFileSync(join(process.cwd(), 'policies', 'catalog.yaml'), 'utf8'));
-  const control = catalog.controls.find((c: { id: string }) => c.id === 'HH-GH-022');
+  const control = catalog.controls.find((c: { id: string }) => c.id === 'HH-GH-023');
   return Object.fromEntries(
     control.parameter.map((p: { id: string; default: unknown }) => [p.id, p.default])
   );

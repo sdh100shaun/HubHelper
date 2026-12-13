@@ -1,5 +1,5 @@
 /**
- * HH-GH-022 settings, read from the control's resolved parameters. Shared by
+ * HH-GH-023 settings, read from the control's resolved parameters. Shared by
  * data collection and the evaluator so both apply the same rules.
  *
  * @module services/sbom/sbom-settings
@@ -13,9 +13,9 @@ import {
   unsafeFilePatternReason,
 } from './sbom-files.js';
 
-export const SBOM_CONTROL_ID = 'HH-GH-022';
+export const SBOM_CONTROL_ID = 'HH-GH-023';
 
-/** HH-GH-022 parameters after defaults, as both collection and the evaluator read them. */
+/** HH-GH-023 parameters after defaults, as both collection and the evaluator read them. */
 export interface SbomSettings {
   sources: SbomSource[];
   orgWorkflowPath: string;
@@ -34,7 +34,7 @@ function stringArray(value: unknown): string[] {
 }
 
 /**
- * Read HH-GH-022 parameters, keeping only recognised sources and formats and safe file patterns.
+ * Read HH-GH-023 parameters, keeping only recognised sources and formats and safe file patterns.
  * Collection runs before the evaluator validates parameters, so unsafe patterns are dropped here
  * too; the evaluator then rejects the profile with a reason.
  */

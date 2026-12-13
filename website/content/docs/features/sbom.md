@@ -1,5 +1,5 @@
 ---
-title: SBOM Coverage (HH-GH-022)
+title: SBOM Coverage (HH-GH-023)
 description: Check that every repository produces a Software Bill of Materials, enforced across the organisation by a ruleset that requires one workflow
 ---
 
@@ -8,7 +8,7 @@ description: Check that every repository produces a Software Bill of Materials, 
 A Software Bill of Materials (SBOM) lists the packages a piece of software is built from. When a new
 vulnerability is announced, an SBOM tells you in minutes which repositories are affected.
 
-Control **HH-GH-022 SBOM generated or present** checks that every active repository in the organisation
+Control **HH-GH-023 SBOM generated or present** checks that every active repository in the organisation
 produces one. HubHelper only **checks**: it never writes to your repositories or settings. The recommended
 way to produce SBOMs is for an organisation owner to set up:
 
@@ -16,10 +16,10 @@ way to produce SBOMs is for an organisation owner to set up:
 2. an **organisation ruleset** that requires that workflow on every repository's default branch.
 
 GitHub then runs the workflow on every pull request in every repository, and repository teams cannot
-remove it unless the ruleset lets them bypass it. HH-GH-022 checks that this set-up is in place and sound, and that each repository is covered by
+remove it unless the ruleset lets them bypass it. HH-GH-023 checks that this set-up is in place and sound, and that each repository is covered by
 it or has an SBOM some other way.
 
-HH-GH-022 is in both bundled profiles:
+HH-GH-023 is in both bundled profiles:
 
 | Profile | Severity | Evidence accepted |
 | --- | --- | --- |
@@ -37,19 +37,19 @@ with asking each team to add a workflow:
 - a fix to the workflow reaches everyone at once.
 
 Because the workflow runs in every repository, `<org>/.github` becomes part of every repository's build.
-HH-GH-022 therefore also checks that `<org>/.github` is protected and that the ruleset pins the workflow to
+HH-GH-023 therefore also checks that `<org>/.github` is protected and that the ruleset pins the workflow to
 a commit.
 
 ::: callout warning "Plan requirements"
 Organisation rulesets that require workflows need **GitHub Enterprise Cloud**, or **GitHub Enterprise Server
-3.12 or later**. On other plans the rulesets API is unavailable. HH-GH-022 then reports no organisation
+3.12 or later**. On other plans the rulesets API is unavailable. HH-GH-023 then reports no organisation
 findings and relies on per-repository evidence instead.
 :::
 
 ## What GitHub does with a required workflow
 
 These points come from GitHub's documentation on required workflows in rulesets. They decide where the
-workflow can run, so HH-GH-022 applies them.
+workflow can run, so HH-GH-023 applies them.
 
 | Behaviour | Effect |
 | --- | --- |
@@ -136,13 +136,13 @@ Create it under **Organisation settings → Rules → Rulesets**, or with
 ::: callout tip "Pin to a commit, not a branch"
 If the ruleset names a branch (`ref`), anyone who can push to that branch of `<org>/.github` changes the
 build of every repository at once. A commit SHA means each change to the workflow needs a deliberate ruleset
-update. HH-GH-022 reports branch pins in the default profile.
+update. HH-GH-023 reports branch pins in the default profile.
 :::
 
 ### 4. Switch to active
 
 `evaluate` mode records what would have been blocked without blocking it. Review the results in **Rule
-insights**, fix repositories that fail, then change `enforcement` to `active`. HH-GH-022 reports a ruleset in
+insights**, fix repositories that fail, then change `enforcement` to `active`. HH-GH-023 reports a ruleset in
 `evaluate` or `disabled` mode as not enforced, so the switch is not forgotten.
 
 ### 5. Check with HubHelper
@@ -153,7 +153,7 @@ hubhelper analyze --org <org>
 
 ## Findings
 
-All findings use control HH-GH-022. Organisation findings are reported once, against the organisation or
+All findings use control HH-GH-023. Organisation findings are reported once, against the organisation or
 `<org>/.github`. Each repository without an SBOM gets one `sbom-missing` finding.
 
 | Finding | Reported against | Meaning |
@@ -182,7 +182,7 @@ but did not accept (for example an SBOM in a format the profile does not accept)
 
 ### Repositories that are not assessed
 
-HH-GH-022 skips:
+HH-GH-023 skips:
 
 - archived repositories;
 - forks, unless `skip_forks` is `false`;
@@ -236,7 +236,7 @@ To change them, tailor the control in your own profile; see
 ```yaml
 controls:
   tailoring:
-    - control-id: HH-GH-022
+    - control-id: HH-GH-023
       severity: high
       parameter-values:
         detection_sources: [org-ruleset, release-asset]
@@ -245,7 +245,7 @@ controls:
 
 ## Permissions and cost
 
-HH-GH-022 needs read access only.
+HH-GH-023 needs read access only.
 
 | Check | Fine-grained token or GitHub App permission |
 | --- | --- |
@@ -257,11 +257,11 @@ HH-GH-022 needs read access only.
 Without organisation Administration read, HubHelper cannot list rulesets. It then reports no organisation
 findings and still uses each repository's branch rules as evidence.
 
-HH-GH-022 adds API requests to each `analyze` run: a few for the organisation, and for each repository one
+HH-GH-023 adds API requests to each `analyze` run: a few for the organisation, and for each repository one
 request when the organisation ruleset covers it. A repository with no SBOM costs the most, because every
 source is checked: up to about 37 requests (branch rules, the file tree, three file reads, the latest
 release, up to 30 workflow files and the dependency graph). On a large organisation without the ruleset,
-this can use a noticeable share of the hourly rate limit. If your profile does not include HH-GH-022, none
+this can use a noticeable share of the hourly rate limit. If your profile does not include HH-GH-023, none
 of these requests are made.
 
 ## Troubleshooting
@@ -289,7 +289,7 @@ each step's `uses` or `run`. If you use another generator, add a matching entry 
 
 ## Limits
 
-- Polling `watch` uses the older analyser and does not run HH-GH-022. Use `analyze`.
-- HH-GH-022 checks that an SBOM is produced, not that it is complete or current.
+- Polling `watch` uses the older analyser and does not run HH-GH-023. Use `analyze`.
+- HH-GH-023 checks that an SBOM is produced, not that it is complete or current.
 - Which actions the organisation allows, SHA pinning, and the safety of the actions the SBOM workflow uses
-  are checked by [HH-GH-023](/docs/features/actions-supply-chain/).
+  are checked by [HH-GH-024](/docs/features/actions-supply-chain/).

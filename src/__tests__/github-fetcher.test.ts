@@ -53,7 +53,7 @@ describe('GitHubFetcher', () => {
     });
   });
 
-  describe('repository details used by HH-GH-022', () => {
+  describe('repository details used by HH-GH-023', () => {
     it('exposes its API client', () => {
       expect(fetcher.getClient()).toBeDefined();
     });

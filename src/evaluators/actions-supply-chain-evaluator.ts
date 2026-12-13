@@ -1,5 +1,5 @@
 /**
- * Actions Supply-Chain Evaluator (HH-GH-023)
+ * Actions Supply-Chain Evaluator (HH-GH-024)
  *
  * Checks that the organisation's Actions policy restricts which actions may
  * run and requires SHA pinning, and that the actions in use are free of known
@@ -48,7 +48,7 @@ function atLeast(severity: Severity, floor: Severity): Severity {
 
 @registerEvaluator('actions-supply-chain')
 export class ActionsSupplyChainEvaluator extends BaseEvaluator {
-  readonly controlId = 'HH-GH-023';
+  readonly controlId = 'HH-GH-024';
   readonly kind = 'github.workflow' as const;
 
   async evaluate(

@@ -1,5 +1,5 @@
 /**
- * Decoding of contents API responses for HH-GH-023.
+ * Decoding of contents API responses for HH-GH-024.
  *
  * @module services/actions/file-content
  */

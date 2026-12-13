@@ -1,5 +1,5 @@
 /**
- * Actions in use, and the checks HH-GH-023 makes that the organisation's
+ * Actions in use, and the checks HH-GH-024 makes that the organisation's
  * Actions policy cannot:
  *
  * - known advisories for the version in use (the policy allows by name, not version);

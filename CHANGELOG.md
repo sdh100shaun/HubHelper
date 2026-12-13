@@ -16,7 +16,7 @@ All notable changes to HubHelper are recorded here. The format follows
   `branch-protection` profile. Redelivering a webhook that already alerted is skipped as a duplicate, and
   every step fits inside GitHub's 10-second delivery timeout. Polling remains the default `watch` mode. See
   the [Webhook Org Monitoring guide](https://sdh100shaun.github.io/HubHelper/docs/features/webhook-monitoring/).
-- **HH-GH-022 SBOM generated or present** control, in the `default` (medium) and `strict` (high) profiles: every
+- **HH-GH-023 SBOM generated or present** control, in the `default` (medium) and `strict` (high) profiles: every
   active repository must produce a Software Bill of Materials. HubHelper checks for an organisation ruleset that
   requires an SBOM workflow from `<org>/.github` (active, pinned to a commit, workflow valid, `<org>/.github`
   protected and visible to the repositories it must run in), and otherwise accepts a committed SBOM (read and
@@ -25,7 +25,7 @@ All notable changes to HubHelper are recorded here. The format follows
   low-severity `sbom-not-assessed` finding.
   Read-only; `analyze` makes these extra requests only when the profile includes the control. See the
   [SBOM Coverage guide](https://sdh100shaun.github.io/HubHelper/docs/features/sbom/).
-- **HH-GH-023 Actions policy and actions in use** control, in the `default` (medium) and `strict` (high) profiles.
+- **HH-GH-024 Actions policy and actions in use** control, in the `default` (medium) and `strict` (high) profiles.
   It checks that the organisation's Actions policy restricts which actions may run and requires full commit SHA
   pinning (strict also rejects allowing every Marketplace verified creator), without repeating the policy's own
   checks. It then reads the workflows of `<org>/.github` and every active repository, follows composite actions

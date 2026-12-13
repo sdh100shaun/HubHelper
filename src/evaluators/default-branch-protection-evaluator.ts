@@ -93,7 +93,7 @@ export interface BranchProtectionRequirements {
   requireDeletionBlock: boolean;
 }
 
-/** HH-GH-021's default requirements, also used for `<org>/.github` by HH-GH-022. */
+/** HH-GH-021's default requirements, also used for `<org>/.github` by HH-GH-023. */
 export const DEFAULT_BRANCH_PROTECTION_REQUIREMENTS: BranchProtectionRequirements = {
   minApprovals: 1,
   requireForcePushBlock: true,

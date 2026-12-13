@@ -18,10 +18,10 @@ import {
 } from '../services/sbom/sbom-files.js';
 import { readSbomSettings } from '../services/sbom/sbom-settings.js';
 
-/** HH-GH-022's catalog defaults, so tests use the shipped patterns and generators. */
+/** HH-GH-023's catalog defaults, so tests use the shipped patterns and generators. */
 function catalogDefaults(): Record<string, unknown> {
   const catalog = parseYaml(readFileSync(join(process.cwd(), 'policies', 'catalog.yaml'), 'utf8'));
-  const control = catalog.controls.find((c: { id: string }) => c.id === 'HH-GH-022');
+  const control = catalog.controls.find((c: { id: string }) => c.id === 'HH-GH-023');
   return Object.fromEntries(
     control.parameter.map((p: { id: string; default: unknown }) => [p.id, p.default])
   );

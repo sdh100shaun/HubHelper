@@ -1,5 +1,5 @@
 /**
- * The organisation's Actions policy for HH-GH-023: which actions may run and
+ * The organisation's Actions policy for HH-GH-024: which actions may run and
  * whether they must be pinned to a commit SHA. HubHelper checks how the policy
  * is configured rather than repeating its allow-list or pinning checks.
  *

@@ -256,7 +256,7 @@ program
       let repositories = await fetcher.getRepositories();
       spinner.succeed(`Fetched ${repositories.length} repositories`);
 
-      // HH-GH-022: only collected when the profile runs it, with its own settings.
+      // HH-GH-023: only collected when the profile runs it, with its own settings.
       let sbomOrg: SbomOrgSnapshot | undefined;
       const sbomParameters = policyEngine?.getControlParameters(SBOM_CONTROL_ID);
       if (sbomParameters) {
@@ -285,7 +285,7 @@ program
         }
       }
 
-      // HH-GH-023: the Actions policy and the actions in use, only when the profile runs it.
+      // HH-GH-024: the Actions policy and the actions in use, only when the profile runs it.
       let actionsSupplyChain: ActionsSupplyChainSnapshot | undefined;
       const actionsParameters = policyEngine?.getControlParameters(ACTIONS_CONTROL_ID);
       if (actionsParameters) {
