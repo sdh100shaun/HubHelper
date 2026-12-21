@@ -71,7 +71,7 @@
     "node": ">=24.15.0"
   },
   "dependencies": {
-    "@aws-sdk/credential-provider-node": "^3.972.101",
+    "@aws-sdk/credential-provider-node": "^3.973.2",
     "@github/copilot-sdk": "^1.0.34",
     "@octokit/auth-app": "^8.3.0",
     "@octokit/plugin-retry": "^8.1.1",
@@ -95,18 +95,18 @@
     "test-exclude": "^7.0.1"
   },
   "devDependencies": {
-    "@aws-sdk/client-apigatewaymanagementapi": "^3.1185.0",
-    "@aws-sdk/client-dynamodb": "^3.1185.0",
-    "@aws-sdk/client-secrets-manager": "^3.1185.0",
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.1193.0",
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-secrets-manager": "^3.1193.0",
     "@axe-core/playwright": "^4.14.1",
-    "@biomejs/biome": "^2.6.10",
-    "@playwright/test": "^1.65.2",
+    "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "jest": "^30.5.2",
     "ts-jest": "^29.4.15",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "typescript": "^5.3.3"
   }
 }
